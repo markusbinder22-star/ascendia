@@ -8,6 +8,7 @@
 
 import { hash2 } from './rng.js';
 import { F, B, FLAG_RIVER } from './worldgen.js';
+import * as ART from './art.js';
 
 export const TW = 64;        // Kachelbreite
 export const TH = 32;        // Kachelhöhe
@@ -79,6 +80,8 @@ uniform sampler2D uTiles;
 uniform vec2 uSize;
 uniform float uTime;
 uniform vec3 uOcean;
+uniform float uSnow;   // 0..1 Schneedecke im Winter
+uniform float uAutumn; // 0..1 Herbstfärbung
 
 uniform sampler2D uNoise; // vorberechnetes, kachelbares Rauschen (64 Einheiten pro Wiederholung)
 // Rauschen per Textur statt per Rechnung: 1 Zugriff statt 4 Hash-Berechnungen pro Aufruf
@@ -100,7 +103,13 @@ void main() {
   vec2 warpL = (vec2(noise(w * 1.3 + 3.1), noise(w * 1.3 + 11.3)) - 0.5) * 0.8;
   vec4 tileL = tileAt(floor(w + warpL + 0.5));
   float dl = kindOf(tileL) == 4.0 ? 0.97 + 0.04 * sin(w.x * 5.0 + uTime * 1.2) : 0.9 + 0.14 * noise(w * 6.0);
-  gl_FragColor = vec4(tileL.rgb * dl * vLight, 1.0);
+  vec3 cl = tileL.rgb;
+  float kl = kindOf(tileL);
+  if (kl != 4.0 && kl != 1.0) {
+    cl = mix(cl, cl * vec3(1.25, 1.0, 0.55) + vec3(0.06, 0.03, 0.0), uAutumn * 0.55);
+    cl = mix(cl, vec3(0.9, 0.93, 0.97), uSnow * smoothstep(0.25, 0.6, noise(w * 0.8) * 0.5 + uSnow * 0.6));
+  }
+  gl_FragColor = vec4(cl * dl * vLight, 1.0);
   return;
 #endif
   vec4 tile = tileAt(floor(w + warp + 0.5));
@@ -169,6 +178,17 @@ void main() {
     float pool = smoothstep(0.62, 0.68, fbm(w * 2.2 + 3.0));
     col = mix(col, vec3(0.22, 0.36, 0.38), pool * 0.7);
   }
+  // Jahreszeiten: Herbst färbt Gras und Laub gelblich, Winter legt Schnee (nicht auf Sand)
+  if (kind < 0.5 || (kind > 4.5 && kind < 5.5)) {
+    float au = uAutumn * (0.65 + 0.35 * fbm(w * 1.1 + 13.0));
+    col = mix(col, col * vec3(1.3, 1.02, 0.5) + vec3(0.07, 0.03, 0.0), au * 0.6);
+  }
+  if (kind < 0.5 || kind > 1.5) {
+    float sn = uSnow * smoothstep(0.3, 0.55, fbm(w * 0.9 + 5.0) * 0.6 + uSnow * 0.55 + (vLight - 1.0) * 0.4);
+    vec3 snowC = vec3(0.9, 0.93, 0.98) * (0.92 + 0.1 * noise(w * 20.0));
+    snowC = mix(snowC, snowC * vec3(0.8, 0.87, 1.0), clamp((1.05 - vLight) * 1.5, 0.0, 0.5));
+    col = mix(col, snowC / max(d, 0.6), sn * 0.92);
+  }
   gl_FragColor = vec4(col * d * vLight, 1.0);
 }`;
 
@@ -193,8 +213,23 @@ export class IsoRenderer {
     this.camera = new PIXI.Container();
     this.terrain = new PIXI.Container();
     this.overlay = new PIXI.Graphics();
-    this.camera.addChild(this.terrain, this.overlay);
-    this.app.stage.addChild(this.camera);
+    this.fx = new PIXI.Container();      // Rauch usw. (über dem Gelände)
+    this.ghost = new PIXI.Sprite();      // Bau-Vorschau
+    this.ghost.visible = false;
+    this.camera.addChild(this.terrain, this.overlay, this.fx, this.ghost);
+    // Tageslicht: Multiplikation über der Welt, darüber additive Lichter (Feuerschein), dann Wetter
+    this.nightOverlay = new PIXI.Sprite(PIXI.Texture.WHITE);
+    this.nightOverlay.blendMode = PIXI.BLEND_MODES.MULTIPLY;
+    this.lights = new PIXI.Container();
+    this.weatherLayer = new PIXI.Container();
+    this.labels = new PIXI.Container();
+    this.app.stage.addChild(this.camera, this.nightOverlay, this.lights, this.weatherLayer, this.labels);
+    this.ents = new Map();
+    this.bmap = new Map();
+    this.fires = [];
+    this.selectedEnt = null;
+    this.onEntityClick = null;
+    this.env = { hour: 12, doy: 10, weather: 'klar' };
     this.zoom = 1;
     this.world = null;
     this.hover = null;
@@ -204,7 +239,12 @@ export class IsoRenderer {
     this.onCameraChange = null;
     this._bindInput();
     this.app.renderer.on('resize', () => { this._viewDirty = true; });
-    this.app.ticker.add(() => { this.shader.uniforms.uTime = (performance.now() / 1000) % 3600; this._update(); });
+    this.app.ticker.add(() => {
+      this.shader.uniforms.uTime = (performance.now() / 1000) % 3600;
+      this._update();
+      this._updateEntities();
+      this._animate();
+    });
   }
 
   _resolution() {
@@ -219,6 +259,8 @@ export class IsoRenderer {
       uTime: 0,
       uOcean: old?.uOcean ?? [0.11, 0.3, 0.48],
       uNoise: this._noiseTexture(),
+      uSnow: old?.uSnow ?? 0,
+      uAutumn: old?.uAutumn ?? 0,
     });
   }
 
@@ -315,11 +357,22 @@ export class IsoRenderer {
     const order = [];
     for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) order.push([cx, cy]);
     order.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[0] - b[0]);
+    for (const e of this.ents.values()) { e.view.parent?.removeChild(e.view); e.view.destroy({ children: true }); }
+    this.ents.clear();
+    this.bmap.clear();
+    this.selectedEnt = null;
+    for (const f of this.fires) f.glow.destroy();
+    this.fires = [];
+    this.fx.removeChildren();
+    this.chunkW = cw;
+    this.chunkGrid = new Array(cw * ch);
     this.chunks = order.map(([cx, cy]) => {
       const node = new PIXI.Container();
       node.visible = false;
       this.terrain.addChild(node);
-      return { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null };
+      const c = { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null, live: 0, fires: [] };
+      this.chunkGrid[cy * cw + cx] = c;
+      return c;
     });
     this._viewDirty = true;
     this.hover = null;
@@ -344,13 +397,35 @@ export class IsoRenderer {
 
   _buildChunk(c) {
     c.node.addChild(this._buildChunkMesh(c.cx, c.cy));
-    const { big, small } = this._buildChunkFeatures(c.cx, c.cy);
+    c.built = true;
+    this._fillChunk(c);
+  }
+
+  /** Bäume, Felsen, Gebäude eines Blocks (neu) aufbauen; Figuren bleiben erhalten. */
+  _fillChunk(c) {
+    if (c.big) {
+      for (const e of this.ents.values()) if (e.chunk === c) c.big.removeChild(e.view);
+      for (const f of c.fires) { const i = this.fires.indexOf(f); if (i >= 0) this.fires.splice(i, 1); f.glow.destroy(); }
+      c.big.cacheAsBitmap = false;
+      c.big.destroy({ children: true });
+      c.small.destroy({ children: true });
+    }
+    c.fires = [];
+    const { big, small } = this._buildChunkFeatures(c.cx, c.cy, c);
     c.node.addChild(big, small);
     c.small = small;
     c.big = big;
+    big.sortableChildren = true;
     big.cacheAsBitmapResolution = 0.75;
     small.visible = this.zoom >= LOD_SMALL;
-    c.built = true;
+    for (const e of this.ents.values()) if (e.chunk === c) big.addChild(e.view);
+    this._viewDirty = true;
+  }
+
+  _chunkOf(x, y) {
+    const w = this.world;
+    const tx = Math.max(0, Math.min(w.w - 1, Math.round(x))), ty = Math.max(0, Math.min(w.h - 1, Math.round(y)));
+    return this.chunkGrid[Math.floor(ty / CHUNK) * this.chunkW + Math.floor(tx / CHUNK)];
   }
 
   /**
@@ -374,8 +449,9 @@ export class IsoRenderer {
       if (c.small) c.small.visible = showSmall;
       // Zwischenspeichern nur für sichtbare Blöcke; beim Hineinzoomen wieder echte Sprites
       // max. 10 Umschaltungen pro Bild, damit beim Zoomen kein Hänger entsteht
-      if (c.big && vis && c.big.cacheAsBitmap !== cache) {
-        if (switches < 10) { c.big.cacheAsBitmap = cache; switches++; } else pending = true;
+      const want = cache && !c.live && !c.fires.length;
+      if (c.big && vis && c.big.cacheAsBitmap !== want) {
+        if (switches < 10 || !want) { c.big.cacheAsBitmap = want; switches++; } else pending = true;
       }
     }
     this._viewDirty = pending;
@@ -520,115 +596,471 @@ export class IsoRenderer {
     return new PIXI.Mesh(geom, this.shader);
   }
 
-  /** Bäume, Felsen usw. einmal als Textur vorzeichnen; danach sind es nur noch Sprites. */
+  /** Bäume, Felsen, Figuren, Tiere, Gebäude einmal als Textur vorzeichnen; danach nur noch Sprites. */
   _ensureFeatureTextures() {
     if (this.featTex) return;
-    this.featTex = {};
+    const R = this.app.renderer;
     const draw = {
-      [F.TREE]: (g) => this._tree(g, 0, 0, 1), [F.PINE]: (g) => this._pine(g, 0, 0, 1),
-      [F.JUNGLE]: (g) => this._jungle(g, 0, 0, 1), [F.ROCK]: (g) => this._rock(g, 0, 0, 1),
-      [F.REED]: (g) => this._reed(g, 0, 0, 1), [F.BUSH]: (g) => this._bush(g, 0, 0, 1),
-      [F.CACTUS]: (g) => this._cactus(g, 0, 0, 1), [F.ACACIA]: (g) => this._acacia(g, 0, 0, 1),
+      [F.TREE]: ART.drawTree, [F.PINE]: ART.drawPine, [F.JUNGLE]: ART.drawJungle, [F.ROCK]: ART.drawRock,
+      [F.REED]: ART.drawReed, [F.BUSH]: ART.drawBush, [F.CACTUS]: ART.drawCactus, [F.ACACIA]: ART.drawAcacia,
     };
+    const variants = { [F.TREE]: 4, [F.PINE]: 3, [F.JUNGLE]: 3, [F.ROCK]: 4, [F.REED]: 2, [F.BUSH]: 4, [F.CACTUS]: 2, [F.ACACIA]: 2 };
+    this.featTex = {};
     for (const [f, fn] of Object.entries(draw)) {
-      const g = new PIXI.Graphics();
-      fn(g);
-      const bnd = g.getLocalBounds();
-      const tex = this.app.renderer.generateTexture(g, { resolution: 3, scaleMode: PIXI.SCALE_MODES.LINEAR });
-      this.featTex[f] = { tex, ax: -bnd.x / bnd.width, ay: -bnd.y / bnd.height };
-      g.destroy();
+      this.featTex[f] = [];
+      for (let v = 0; v < variants[f]; v++) this.featTex[f].push(ART.bake(R, (g) => fn(g, v)));
     }
+    this.figTex = ART.figureTextures(R);
+    this.carryTex = ART.carryTextures(R);
+    this.animalTex = ART.animalTextures(R);
+    this.buildTex = ART.buildingTextures(R);
+    this.fireTex = ART.fireTextures(R);
+    this.glowTex = ART.glowTexture();
+    this.smokeTex = ART.smokeTexture();
+    const wt = ART.weatherTextures();
+    this.rain = new PIXI.TilingSprite(wt.rain, 100, 100);
+    this.snow = new PIXI.TilingSprite(wt.snow, 100, 100);
+    this.rain.visible = this.snow.visible = false;
+    this.weatherLayer.addChild(this.rain, this.snow);
+  }
+
+  /** Kleines Vorschaubild eines Gebäudes für das Baumenü (Data-URL). */
+  async buildingThumb(type) {
+    this._ensureFeatureTextures();
+    const t = this.buildTex[type];
+    if (!t) return '';
+    const sp = new PIXI.Sprite(t.tex);
+    const url = await Promise.resolve(this.app.renderer.extract.base64(sp));
+    sp.destroy();
+    return url;
   }
 
   /** Objekte eines Blocks als Sprites; Kleinkram (Büsche, Steine, Schilf) separat für Detailstufen. */
-  _buildChunkFeatures(cx, cy) {
+  _buildChunkFeatures(cx, cy, chunk) {
     const w = this.world;
     const big = new PIXI.Container(), small = new PIXI.Container();
     const x0 = cx * CHUNK, y0 = cy * CHUNK;
     const x1 = Math.min(w.w, x0 + CHUNK), y1 = Math.min(w.h, y0 + CHUNK);
     const spots = [[-12, -2], [10, -4], [0, 5], [-2, -9], [13, 4]];
+    const occupied = new Set();
+    for (const b of this.bmap.values()) occupied.add(b.y * w.w + b.x);
     for (let s = x0 + y0; s <= x1 - 1 + y1 - 1; s++) {
       for (let x = x0; x < x1; x++) {
         const y = s - x;
         if (y < y0 || y >= y1) continue;
         const i = y * w.w + x;
         const f = w.feature[i];
-        if (!f) continue;
+        if (!f || occupied.has(i)) continue;
         const c = this.tileToScreen(x, y, this.centerH[i]);
         const r1 = hash2(x, y, 11), r2 = hash2(x, y, 23), r3 = hash2(x, y, 31);
         const isTree = f === F.TREE || f === F.PINE || f === F.JUNGLE;
         const count = isTree ? 2 + Math.floor(r1 * 3) : 1 + Math.floor(r2 * 2);
         const target = (f === F.ROCK || f === F.REED || f === F.BUSH) ? small : big;
-        const ft = this.featTex[f];
-        // innerhalb der Kachel von hinten nach vorne sortieren
-        const items = [];
+        const vars = this.featTex[f];
         for (let k = 0; k < count; k++) {
-          const sp = spots[(k + Math.floor(r3 * 5)) % spots.length];
-          items.push([c.x + sp[0] + (hash2(x + k, y, 41) - 0.5) * 6, c.y + sp[1] + (hash2(x, y + k, 43) - 0.5) * 4, k]);
-        }
-        items.sort((p, q) => p[1] - q[1]);
-        for (const [px, py, k] of items) {
+          const sp0 = spots[(k + Math.floor(r3 * 5)) % spots.length];
+          const px = c.x + sp0[0] + (hash2(x + k, y, 41) - 0.5) * 6, py = c.y + sp0[1] + (hash2(x, y + k, 43) - 0.5) * 4;
+          const ft = vars[Math.floor(hash2(x - k, y + 7, 59) * vars.length)];
           const sc = 0.85 + hash2(x + k, y + k, 47) * 0.35;
           const sp = new PIXI.Sprite(ft.tex);
           sp.anchor.set(ft.ax, ft.ay);
           sp.position.set(px, py);
-          sp.scale.set(sc);
-          const v = 215 + Math.floor(hash2(x + k, y - k, 53) * 40);
-          sp.tint = (v << 16) | (v << 8) | v;
+          sp.scale.set(hash2(x, y, k + 3) < 0.5 ? -sc : sc, sc);
+          sp.zIndex = py;
+          sp.fv = 215 + Math.floor(hash2(x + k, y - k, 53) * 40);
+          sp.fk = f;
+          this._seasonTint(sp);
           target.addChild(sp);
         }
+      }
+    }
+    // Gebäude dieses Blocks
+    for (const b of this.bmap.values()) {
+      if (Math.floor(b.x / CHUNK) !== cx || Math.floor(b.y / CHUNK) !== cy) continue;
+      const i = b.y * w.w + b.x;
+      const c = this.tileToScreen(b.x, b.y, this.centerH[i]);
+      const add = (t, alpha = 1, dz = 0) => {
+        const sp = new PIXI.Sprite(t.tex);
+        sp.anchor.set(t.ax, t.ay);
+        sp.position.set(c.x, c.y);
+        sp.alpha = alpha;
+        sp.zIndex = c.y + 2 + dz;
+        big.addChild(sp);
+        return sp;
+      };
+      if (!b.done) {
+        add(this.buildTex.baustelle);
+        b.ghostSprite = add(this.buildTex[b.type], 0.25 + 0.6 * (b.progress / Math.max(1, b.work)), 0.1);
+        continue;
+      }
+      add(this.buildTex[b.type]);
+      if (b.type === 'feuerstelle' && chunk) {
+        const ember = add(this.fireTex.ember, 1, 0.2);
+        ember.position.y -= 1;
+        const flame = add(this.fireTex.frames[0], 1, 0.3);
+        flame.position.y -= 1;
+        const glow = new PIXI.Sprite(this.glowTex);
+        glow.anchor.set(0.5);
+        glow.blendMode = PIXI.BLEND_MODES.ADD;
+        glow.position.set(c.x, c.y - 6);
+        this.lights.addChild(glow);
+        const fire = { b, flame, ember, glow, x: c.x, y: c.y, phase: Math.random() * 10, smoke: [], chunk };
+        chunk.fires.push(fire);
+        this.fires.push(fire);
       }
     }
     return { big, small };
   }
 
-  _shadow(g, x, y, r) {
-    g.beginFill(0x000000, 0.18);
-    g.drawEllipse(x + 2, y + 1, r, r * 0.45);
-    g.endFill();
+  /** Jahreszeiten-Färbung der Bäume und Büsche */
+  _seasonTint(sp) {
+    const v = sp.fv / 255;
+    const st = this.seasonState ?? 0;
+    let c = 0xffffff;
+    const deciduous = sp.fk === F.TREE || sp.fk === F.BUSH;
+    if (deciduous) c = [0xf4fff0, 0xffffff, sp.fv & 1 ? 0xffb860 : 0xffd878, 0xbfb2a2][st];
+    else if (sp.fk === F.PINE) c = [0xffffff, 0xffffff, 0xf0f0e0, 0xdde8f0][st];
+    else if (sp.fk === F.ACACIA) c = [0xffffff, 0xfff4d8, 0xffe0a0, 0xe8dcc8][st];
+    else if (sp.fk === F.REED) c = [0xffffff, 0xffffff, 0xffe0a0, 0xd8ccb0][st];
+    const r = ((c >> 16) & 255) * v, g = ((c >> 8) & 255) * v, b = (c & 255) * v;
+    sp.tint = (r << 16) | (g << 8) | b;
   }
-  _tree(g, x, y, s) {
-    this._shadow(g, x, y, 7 * s);
-    g.beginFill(0x5b3d24); g.drawRect(x - 1.5 * s, y - 7 * s, 3 * s, 7 * s); g.endFill();
-    g.beginFill(0x3f7a2e); g.drawCircle(x, y - 12 * s, 7.5 * s); g.endFill();
-    g.beginFill(0x5c9c3f); g.drawCircle(x - 2 * s, y - 14 * s, 4.5 * s); g.endFill();
+
+  // ---------- Figuren und Tiere ----------
+  /** Höhe (Pixel) an einer beliebigen Stelle, bilinear aus den Kachelmitten. */
+  heightAt(fx, fy) {
+    const w = this.world;
+    const x = Math.max(0, Math.min(w.w - 1.001, fx)), y = Math.max(0, Math.min(w.h - 1.001, fy));
+    const ix = Math.floor(x), iy = Math.floor(y), tx = x - ix, ty = y - iy;
+    const H = this.centerH, W = w.w;
+    const a = H[iy * W + ix], b = H[iy * W + Math.min(W - 1, ix + 1)];
+    const c = H[Math.min(w.h - 1, iy + 1) * W + ix], d = H[Math.min(w.h - 1, iy + 1) * W + Math.min(W - 1, ix + 1)];
+    return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
   }
-  _pine(g, x, y, s) {
-    this._shadow(g, x, y, 6 * s);
-    g.beginFill(0x4a3320); g.drawRect(x - 1.2 * s, y - 5 * s, 2.4 * s, 5 * s); g.endFill();
-    g.beginFill(0x2d5a3a); g.drawPolygon([x, y - 24 * s, x + 7 * s, y - 4 * s, x - 7 * s, y - 4 * s]); g.endFill();
-    g.beginFill(0x3d7049); g.drawPolygon([x, y - 24 * s, x + 1 * s, y - 4 * s, x - 7 * s, y - 4 * s]); g.endFill();
+
+  /** Neuer Schnappschuss aus der Simulation (alle ~100 ms); dazwischen wird weich interpoliert. */
+  setEntities(list) {
+    if (!this.world || !this.figTex) return;
+    const now = performance.now();
+    if (this._lastSnap) this._snapGap = Math.min(250, Math.max(60, (this._snapGap ?? 100) * 0.8 + (now - this._lastSnap) * 0.2));
+    this._lastSnap = now;
+    const seen = new Set();
+    for (const d of list) {
+      seen.add(d.id);
+      let e = this.ents.get(d.id);
+      if (!e) {
+        e = this._makeEntity(d);
+        this.ents.set(d.id, e);
+        e.px = d.x; e.py = d.y;
+      } else {
+        e.px = e.x; e.py = e.y;
+      }
+      e.d = d;
+      e.t0 = now;
+    }
+    for (const [id, e] of this.ents) {
+      if (seen.has(id)) continue;
+      if (e.chunk) { e.chunk.live--; e.chunk.big?.removeChild(e.view); }
+      e.view.destroy({ children: true });
+      if (e.label) e.label.destroy();
+      this.ents.delete(id);
+      if (this.selectedEnt === id) this.selectedEnt = null;
+    }
   }
-  _jungle(g, x, y, s) {
-    this._shadow(g, x, y, 8 * s);
-    g.beginFill(0x4b3522); g.drawRect(x - 1.5 * s, y - 10 * s, 3 * s, 10 * s); g.endFill();
-    g.beginFill(0x1f5e2c); g.drawEllipse(x, y - 15 * s, 10 * s, 7 * s); g.endFill();
-    g.beginFill(0x2f7f3a); g.drawEllipse(x - 3 * s, y - 17 * s, 6 * s, 4 * s); g.endFill();
+
+  _makeEntity(d) {
+    const view = new PIXI.Container();
+    const e = { id: d.id, k: d.k, view, x: d.x, y: d.y, chunk: null, d };
+    if (d.k === 'p') {
+      e.ring = new PIXI.Graphics();
+      view.addChild(e.ring);
+      e.body = new PIXI.Container();
+      view.addChild(e.body);
+      const lk = d.lk ?? { skin: 0, hair: 0, cloth: 0 };
+      e.layers = {};
+      for (const L of ['base', 'cloth', 'skin', 'hair']) {
+        const sp = new PIXI.Sprite();
+        e.layers[L] = sp;
+        e.body.addChild(sp);
+      }
+      e.layers.cloth.tint = d.pl ? 0x9a5a3a : ART.CLOTH[lk.cloth % ART.CLOTH.length];
+      e.layers.skin.tint = ART.SKIN[lk.skin % ART.SKIN.length];
+      e.layers.hair.tint = ART.HAIR[lk.hair % ART.HAIR.length];
+      e.carry = new PIXI.Sprite();
+      e.body.addChildAt(e.carry, 0);
+      e.pose = null;
+      this._drawRing(e);
+    } else {
+      e.sprite = new PIXI.Sprite();
+      view.addChild(e.sprite);
+    }
+    return e;
   }
-  _acacia(g, x, y, s) {
-    this._shadow(g, x, y, 9 * s);
-    g.beginFill(0x5a4030); g.drawRect(x - 1 * s, y - 11 * s, 2 * s, 11 * s); g.endFill();
-    g.beginFill(0x6f8a35); g.drawEllipse(x, y - 13 * s, 11 * s, 3.5 * s); g.endFill();
+
+  _drawRing(e) {
+    const g = e.ring;
+    g.clear();
+    const sel = this.selectedEnt === e.id;
+    if (sel) {
+      g.lineStyle(1.6, 0xffd166, 1); g.drawEllipse(0, 0, 9, 4.5);
+      g.lineStyle(0.8, 0xffffff, 0.8); g.drawEllipse(0, 0, 11, 5.5);
+    } else if (e.d.pl) {
+      g.lineStyle(1.2, 0xffd166, 0.75); g.drawEllipse(0, 0, 7.5, 3.6);
+    }
+    e.ringSel = sel;
   }
-  _bush(g, x, y, s) {
-    g.beginFill(0x4f7d32); g.drawEllipse(x, y - 3 * s, 5 * s, 3.5 * s); g.endFill();
-    g.beginFill(0x679a42); g.drawEllipse(x - 1.5 * s, y - 4.5 * s, 2.5 * s, 2 * s); g.endFill();
+
+  selectEntity(id) {
+    this.selectedEnt = id;
+    for (const e of this.ents.values()) if (e.ring) this._drawRing(e);
   }
-  _rock(g, x, y, s) {
-    g.beginFill(0x6b655d); g.drawPolygon([x - 6 * s, y, x - 4 * s, y - 6 * s, x + 2 * s, y - 8 * s, x + 6 * s, y - 2 * s, x + 4 * s, y + 1 * s]); g.endFill();
-    g.beginFill(0x8f887e); g.drawPolygon([x - 4 * s, y - 6 * s, x + 2 * s, y - 8 * s, x + 1 * s, y - 3 * s, x - 3 * s, y - 2 * s]); g.endFill();
+
+  _setPose(e, pose) {
+    if (e.pose === pose) return;
+    e.pose = pose;
+    const fr = this.figTex[pose];
+    for (const L of ['base', 'cloth', 'skin', 'hair']) {
+      const t = fr[L];
+      e.layers[L].texture = t.tex;
+      e.layers[L].anchor.set(t.ax, t.ay);
+    }
   }
-  _reed(g, x, y, s) {
-    g.lineStyle(1.2, 0x7a8a40, 1);
-    for (let k = -2; k <= 2; k++) { g.moveTo(x + k * 2 * s, y); g.lineTo(x + k * 2.6 * s, y - (7 + Math.abs(k)) * s); }
-    g.lineStyle(0);
+
+  _updateEntities() {
+    if (!this.world || !this.ents.size) return;
+    const now = performance.now();
+    const gap = this._snapGap ?? 100;
+    for (const e of this.ents.values()) {
+      const d = e.d;
+      const t = Math.min(1, (now - e.t0) / gap);
+      // Sprünge (Laden, Teleport) nicht interpolieren
+      const jump = Math.abs(d.x - e.px) + Math.abs(d.y - e.py) > 4;
+      e.x = jump ? d.x : e.px + (d.x - e.px) * t;
+      e.y = jump ? d.y : e.py + (d.y - e.py) * t;
+      const c = this._chunkOf(e.x, e.y);
+      if (c !== e.chunk) {
+        if (e.chunk) { e.chunk.live--; e.chunk.big?.removeChild(e.view); }
+        e.chunk = c;
+        c.live++;
+        if (c.big) { if (c.big.cacheAsBitmap) c.big.cacheAsBitmap = false; c.big.addChild(e.view); }
+      }
+      if (!c.node.visible) continue;
+      const hp = this.heightAt(e.x, e.y);
+      const p = this.tileToScreen(e.x, e.y, hp);
+      // Im Fluss watend: etwas einsinken
+      e.view.position.set(p.x, p.y);
+      e.view.zIndex = p.y + 0.5;
+      e.sx = p.x; e.sy = p.y;
+      if (d.k === 'p') {
+        let pose = 'idle';
+        if (d.a === 'walk') pose = 'walk' + (Math.floor(now / 140 + e.id) % 4);
+        else if (d.a === 'work') pose = 'work' + (Math.floor(now / 320 + e.id) % 2);
+        else if (d.a === 'sleep') pose = 'sleep';
+        else if (d.a === 'sit') pose = 'sit';
+        this._setPose(e, pose);
+        e.body.scale.x = d.d < 0 ? -1 : 1;
+        if (d.c !== e.carryRes) {
+          e.carryRes = d.c;
+          const ct = d.c ? this.carryTex[d.c] : null;
+          e.carry.visible = !!ct;
+          if (ct) { e.carry.texture = ct.tex; e.carry.anchor.set(ct.ax, ct.ay); }
+        }
+        e.carry.visible = !!d.c && d.a !== 'sleep' && d.a !== 'sit';
+        if (e.ringSel !== (this.selectedEnt === e.id)) this._drawRing(e);
+        e.view.alpha = d.st === 'leaving' ? 0.75 : 1;
+        e.view.visible = !d.i; // in der Hütte: nicht sichtbar
+      } else {
+        const at = this.animalTex[d.k];
+        let f = 'idle';
+        if (d.a === 'walk') f = Math.floor(now / 200 + e.id) % 2 ? 'walk0' : 'walk1';
+        else if (d.a === 'run') f = Math.floor(now / 90 + e.id) % 2 ? 'walk0' : 'walk1';
+        else if (d.a === 'graze' || (d.a === 'idle' && Math.floor(now / 1700 + e.id * 3) % 3 === 0)) f = 'graze';
+        const ft = at[f];
+        if (e.sprite.texture !== ft.tex) { e.sprite.texture = ft.tex; e.sprite.anchor.set(ft.ax, ft.ay); }
+        e.sprite.scale.x = d.d < 0 ? -1 : 1;
+      }
+    }
+    // Namensschild der ausgewählten Person
+    const sel = this.selectedEnt != null ? this.ents.get(this.selectedEnt) : null;
+    if (sel && sel.chunk?.node.visible && sel.name) {
+      if (!this._label) {
+        this._label = new PIXI.Text('', { fontFamily: 'system-ui, sans-serif', fontSize: 13, fill: 0xffffff, stroke: 0x101820, strokeThickness: 3, fontWeight: '600' });
+        this._label.anchor.set(0.5, 1);
+        this.labels.addChild(this._label);
+      }
+      if (this._label.text !== sel.name) this._label.text = sel.name;
+      const g = this.camera.toGlobal(new PIXI.Point(sel.sx, sel.sy - 27));
+      this._label.position.set(g.x, g.y);
+      this._label.visible = true;
+    } else if (this._label) this._label.visible = false;
   }
-  _cactus(g, x, y, s) {
-    g.beginFill(0x4d8a4a);
-    g.drawRoundedRect(x - 1.8 * s, y - 12 * s, 3.6 * s, 12 * s, 1.5 * s);
-    g.drawRoundedRect(x - 6 * s, y - 9 * s, 2.6 * s, 5 * s, 1.2 * s);
-    g.drawRoundedRect(x + 3.4 * s, y - 10 * s, 2.6 * s, 5 * s, 1.2 * s);
-    g.endFill();
+
+  setEntityName(id, name) { const e = this.ents.get(id); if (e) e.name = name; }
+
+  /** Figur unter dem Mauszeiger (Personen vor Tieren). */
+  pickEntity(px, py) {
+    let best = null, bd = Infinity;
+    const z = Math.max(this.zoom, 0.5);
+    for (const e of this.ents.values()) {
+      if (e.sx == null || !e.chunk?.node.visible) continue;
+      const g = this.camera.toGlobal(new PIXI.Point(e.sx, e.sy - (e.k === 'p' ? 11 : 6)));
+      const d = Math.hypot(g.x - px, g.y - py) / z - (e.k === 'p' ? 4 : 0);
+      if (d < 14 && d < bd) { bd = d; best = e; }
+    }
+    return best ? { id: best.id, kind: best.k } : null;
+  }
+
+  // ---------- Gebäude ----------
+  setBuildings(list) {
+    if (!this.world) return;
+    const dirty = new Set();
+    const seen = new Set();
+    const chunkOfB = (b) => this.chunkGrid[Math.floor(b.y / CHUNK) * this.chunkW + Math.floor(b.x / CHUNK)];
+    for (const b of list) {
+      seen.add(b.id);
+      const old = this.bmap.get(b.id);
+      if (!old || old.done !== b.done || old.type !== b.type) {
+        dirty.add(chunkOfB(b));
+        this.bmap.set(b.id, { ...b });
+      } else {
+        old.progress = b.progress; old.burning = b.burning;
+        if (old.ghostSprite && !old.ghostSprite.destroyed) old.ghostSprite.alpha = 0.25 + 0.6 * (b.progress / Math.max(1, b.work));
+      }
+    }
+    for (const [id, b] of this.bmap) if (!seen.has(id)) { dirty.add(chunkOfB(b)); this.bmap.delete(id); }
+    for (const c of dirty) if (c?.built) this._fillChunk(c);
+  }
+
+  /** Geänderte Karten-Objekte (gefällte Bäume, nachgewachsene) */
+  applyTileChanges(changes) {
+    const w = this.world;
+    const dirty = new Set();
+    for (const [i, f] of changes) {
+      w.feature[i] = f;
+      const x = i % w.w, y = (i / w.w) | 0;
+      dirty.add(this.chunkGrid[Math.floor(y / CHUNK) * this.chunkW + Math.floor(x / CHUNK)]);
+    }
+    for (const c of dirty) if (c?.built) this._fillChunk(c);
+  }
+
+  // ---------- Bau-Vorschau ----------
+  setGhost(type) {
+    this._ensureFeatureTextures();
+    this.ghostType = type;
+    if (!type) { this.ghost.visible = false; return; }
+    const t = this.buildTex[type];
+    this.ghost.texture = t.tex;
+    this.ghost.anchor.set(t.ax, t.ay);
+    this._placeGhost();
+  }
+  _placeGhost() {
+    if (!this.ghostType || !this.hover) { this.ghost.visible = false; return; }
+    const i = this.hover.y * this.world.w + this.hover.x;
+    const p = this.tileToScreen(this.hover.x, this.hover.y, this.centerH[i]);
+    this.ghost.position.set(p.x, p.y);
+    const ok = this.ghostValid ? this.ghostValid(this.hover.x, this.hover.y) : true;
+    this.ghost.tint = ok ? 0xc8ffc8 : 0xff8080;
+    this.ghost.alpha = ok ? 0.85 : 0.6;
+    this.ghost.visible = true;
+  }
+
+  // ---------- Tageszeit, Wetter, Jahreszeit ----------
+  /** hour 0..24, doy = Tag im Jahr (0..119), weather = klar|wolken|regen|sturm|schnee */
+  setEnvironment(hour, doy, weather) {
+    this.env = { hour, doy, weather };
+    const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const snow = doy >= 88 ? sm(88, 95, doy) * (1 - sm(115, 119.5, doy)) : 0;
+    const autumn = sm(60, 70, doy) * (1 - sm(86, 94, doy));
+    this.shader.uniforms.uSnow = snow;
+    this.shader.uniforms.uAutumn = autumn;
+    const st = doy < 30 ? 0 : doy < 64 ? 1 : doy < 90 ? 2 : 3;
+    if (st !== this.seasonState) {
+      this.seasonState = st;
+      for (const c of this.chunks ?? []) {
+        if (!c.built) continue;
+        for (const cont of [c.big, c.small]) for (const sp of cont.children) if (sp.fk) this._seasonTint(sp);
+        if (c.big.cacheAsBitmap) { c.big.cacheAsBitmap = false; this._viewDirty = true; }
+      }
+    }
+  }
+
+  _dayColor(h) {
+    const K = [[0, 0x55649a], [4.6, 0x55649a], [6, 0xd6aea4], [7.4, 0xffffff], [16.8, 0xffffff], [18.6, 0xffd2a0], [20, 0x9080ac], [21.4, 0x55649a], [24, 0x55649a]];
+    for (let i = 0; i < K.length - 1; i++) {
+      if (h >= K[i][0] && h <= K[i + 1][0]) return ART.mixC(K[i][1], K[i + 1][1], (h - K[i][0]) / (K[i + 1][0] - K[i][0]));
+    }
+    return 0xffffff;
+  }
+
+  _animate() {
+    const now = performance.now();
+    const W = this.app.screen.width, H = this.app.screen.height;
+    const dt = Math.min(0.05, this.app.ticker.deltaMS / 1000);
+    // Tageslicht
+    let col = this._dayColor(this.env.hour);
+    const wk = this.env.weather;
+    const dim = { klar: 1, wolken: 0.9, regen: 0.78, sturm: 0.62, schnee: 0.92 }[wk] ?? 1;
+    if (dim < 1) col = ART.mixC(ART.shadeC(col, dim), ART.mixC(col, 0x8a96a8, 0.5), 0.3);
+    this.nightOverlay.tint = col;
+    this.nightOverlay.width = W; this.nightOverlay.height = H;
+    this.nightOverlay.visible = col !== 0xffffff;
+    const lum = (((col >> 16) & 255) * 0.3 + ((col >> 8) & 255) * 0.55 + (col & 255) * 0.15) / 255;
+    const night = Math.max(0, Math.min(1, (0.97 - lum) / 0.55));
+    // Lichter folgen der Kamera
+    this.lights.position.copyFrom(this.camera.position);
+    this.lights.scale.copyFrom(this.camera.scale);
+    const hi = this.quality === 'hoch';
+    for (const f of this.fires) {
+      const burning = !!f.b.burning;
+      const vis = f.chunk.node.visible;
+      const fl = 0.85 + 0.15 * Math.sin(now / 90 + f.phase) * Math.sin(now / 37 + f.phase * 2);
+      f.flame.visible = burning;
+      f.ember.visible = !burning;
+      if (burning && vis) {
+        f.flame.texture = this.fireTex.frames[Math.floor(now / 85 + f.phase) % this.fireTex.frames.length].tex;
+        f.flame.scale.set(0.9 + 0.12 * fl, 0.85 + 0.25 * fl);
+      }
+      f.glow.visible = burning && vis && night > 0.02;
+      f.glow.alpha = night * 0.95 * fl;
+      f.glow.scale.set((2.2 + 0.25 * fl) * (0.7 + night * 0.5), (1.2 + 0.12 * fl) * (0.7 + night * 0.5));
+      // Rauch
+      if (hi && burning && vis) {
+        if (f.smoke.length < 10 && Math.random() < dt * 4) {
+          const s = new PIXI.Sprite(this.smokeTex);
+          s.anchor.set(0.5);
+          s.position.set(f.x + (Math.random() - 0.5) * 3, f.y - 12);
+          s.life = 0; s.vx = 3 + Math.random() * 4;
+          this.fx.addChild(s);
+          f.smoke.push(s);
+        }
+      }
+      for (let i = f.smoke.length - 1; i >= 0; i--) {
+        const s = f.smoke[i];
+        s.life += dt;
+        s.y -= dt * 14; s.x += dt * s.vx;
+        s.scale.set(0.3 + s.life * 0.45);
+        s.alpha = Math.max(0, 0.5 * (1 - s.life / 3.2)) * (vis ? 1 : 0);
+        if (s.life > 3.2 || !burning && s.alpha <= 0.01) { s.destroy(); f.smoke.splice(i, 1); }
+      }
+    }
+    // Wetter
+    if (this.rain) {
+      const rainy = wk === 'regen' || wk === 'sturm';
+      this.rain.visible = rainy;
+      this.snow.visible = wk === 'schnee';
+      if (rainy) {
+        this.rain.width = W; this.rain.height = H;
+        const sp = wk === 'sturm' ? 1.6 : 1;
+        this.rain.tilePosition.x -= dt * 120 * sp; this.rain.tilePosition.y += dt * 620 * sp;
+        this.rain.alpha = wk === 'sturm' ? 0.75 : 0.45;
+        this.rain.tileScale.set(hi ? 1 : 1.4);
+      }
+      if (wk === 'schnee') {
+        this.snow.width = W; this.snow.height = H;
+        this.snow.tilePosition.x += Math.sin(now / 1500) * dt * 20; this.snow.tilePosition.y += dt * 45;
+        this.snow.alpha = 0.8;
+      }
+    }
   }
 
   // ---------- Overlay: Hover & Auswahl ----------
@@ -754,14 +1186,20 @@ export class IsoRenderer {
       if (t?.x !== this.hover?.x || t?.y !== this.hover?.y) {
         this.hover = t;
         this._drawOverlay();
+        this._placeGhost();
         this.onHover?.(t);
       }
     });
     const up = (e) => {
       const wasPointer = pointers.has(e.pointerId);
       pointers.delete(e.pointerId);
+      if (wasPointer && !dragging && e.type === 'pointerup' && e.button === 2) {
+        this.onRightClick?.(this.pick(e.offsetX, e.offsetY), this.pickEntity(e.offsetX, e.offsetY));
+      }
       if (wasPointer && !dragging && e.type === 'pointerup' && e.button === 0) {
         const t = this.pick(e.offsetX, e.offsetY);
+        const ent = this.ghostType ? null : this.pickEntity(e.offsetX, e.offsetY);
+        if (ent && this.onEntityClick?.(ent, t)) return;
         this.selected = t;
         this._drawOverlay();
         this.onSelect?.(t);

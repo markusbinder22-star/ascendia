@@ -1,0 +1,1212 @@
+// Spiellogik Phase 1 (Einzelperson → Sippe → Stamm). Läuft im Worker, kennt keine Grafik.
+// Alles hier ist reines JSON im Spielstand (state.game), plus die Kartenebenen der Welt.
+
+import { B, F, FLAG_RIVER } from './worldgen.js';
+import { PathFinder } from './path.js';
+import { DAYS_PER_YEAR } from './state.js';
+
+export const STEP = 0.1; // Spielstunden pro Rechenschritt
+const SEASON_TEMP = [12, 22, 9, -3];
+const NIGHT_START = 21, NIGHT_END = 5.5;
+
+let D = null;        // Spieldaten (phase1.json)
+let BIOMES = null;   // Biome (biomes.json)
+let pf = null;       // Wegfinder für die aktuelle Welt
+let pfWorld = null;
+let events = [];
+let dirtyBuildings = false;
+let tileChanges = [];
+
+export function setData(data, biomes) { D = data; BIOMES = biomes; }
+
+const rnd = Math.random;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function finder(state) {
+  if (pfWorld !== state.world) { pf = new PathFinder(state.world, BIOMES); pfWorld = state.world; }
+  return pf;
+}
+
+// ---------- Zeit ----------
+export const absHours = (t) => ((t.year - 1) * DAYS_PER_YEAR + t.day) * 24 + (t.hour ?? 8);
+export const seasonIdx = (t) => Math.floor((t.day % DAYS_PER_YEAR) / 30);
+export const isNight = (h) => h >= NIGHT_START || h < NIGHT_END;
+
+// ---------- Kartenhilfen ----------
+const W_ = (s) => s.world.w;
+function tileIdx(s, x, y) { return Math.round(y) * s.world.w + Math.round(x); }
+function inMap(s, x, y) { return x >= 0 && y >= 0 && x < s.world.w && y < s.world.h; }
+function biomeAt(s, i) { return s.world.biome[i]; }
+const isFresh = (b) => b === B.RIVER || b === B.LAKE;
+const isWaterB = (b) => b === B.DEEP || b === B.OCEAN || b === B.LAKE || b === B.RIVER;
+function isLand(s, i) { const b = s.world.biome[i]; return b !== B.DEEP && b !== B.OCEAN && b !== B.LAKE; }
+function isTreeF(f) { return f === F.TREE || f === F.PINE || f === F.JUNGLE || f === F.ACACIA; }
+
+/** Breitensuche ab (x,y) nach einer Kachel, die test(i) erfüllt; liefert Index oder -1. */
+function nearest(s, x, y, maxR, test) {
+  const W = s.world.w, H = s.world.h;
+  const sx = Math.round(x), sy = Math.round(y);
+  for (let r = 0; r <= maxR; r++) {
+    let best = -1, bd = Infinity;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = sx + dx, ty = sy + dy;
+        if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+        const i = ty * W + tx;
+        if (!test(i)) continue;
+        const d = dx * dx + dy * dy + rnd() * 0.5;
+        if (d < bd) { bd = d; best = i; }
+      }
+    }
+    if (best >= 0) return best;
+  }
+  return -1;
+}
+
+/** Begehbare Nachbarkachel neben i (für Arbeit am Wasser oder an Gebäuden). */
+function standNear(s, i, from) {
+  const W = s.world.w;
+  const x = i % W, y = (i / W) | 0;
+  const P = finder(s);
+  if (P.passable(i) && !isWaterB(biomeAt(s, i))) return i;
+  let best = -1, bd = Infinity;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue;
+    const nx = x + dx, ny = y + dy;
+    if (!inMap(s, nx, ny)) continue;
+    const ni = ny * W + nx;
+    if (!P.passable(ni) || isWaterB(biomeAt(s, ni))) continue;
+    const d = from ? Math.hypot(nx - from.x, ny - from.y) : 0;
+    if (d < bd) { bd = d; best = ni; }
+  }
+  return best;
+}
+
+// ---------- Ressourcen auf Kacheln ----------
+// Wie viel eine Kachel maximal hergibt; was entnommen wurde, steht in g.res[i].
+function capOf(s, i, res) {
+  const f = s.world.feature[i], b = biomeAt(s, i);
+  switch (res) {
+    case 'nahrung':
+      if (f === F.BUSH) return 8;
+      if (f === F.TREE || f === F.JUNGLE) return 4;
+      if (f === F.ACACIA || f === F.CACTUS) return 2;
+      if (f === F.REED) return 2;
+      return 0;
+    case 'holz': return isTreeF(f) ? 12 : f === F.BUSH ? 3 : 0;
+    case 'stein':
+      if (f === F.ROCK) return 10;
+      if (b === B.MOUNTAIN || b === B.HILLS) return 999;
+      return 0;
+    case 'fasern':
+      if (f === F.REED) return 10;
+      if (b === B.GRASS || b === B.STEPPE || b === B.SAVANNA || b === B.SWAMP) return f ? 0 : 5;
+      return 0;
+    case 'wasser': return isFresh(b) ? 999 : 0;
+    case 'fischen': return isWaterB(b) && b !== B.DEEP ? 999 : 0;
+    default: return 0;
+  }
+}
+function taken(g, i, res) { return g.res[i]?.[res] ?? 0; }
+function available(s, i, res) { return capOf(s, i, res) - taken(s.game, i, res); }
+function take(s, i, res, amt) {
+  const g = s.game;
+  const r = (g.res[i] ??= {});
+  r[res] = (r[res] ?? 0) + amt;
+  r.t = absHours(s.time);
+  // erschöpfte Bäume/Felsen/Büsche verschwinden von der Karte
+  if (available(s, i, res) <= 0.01) {
+    const f = s.world.feature[i];
+    if ((res === 'holz' && (isTreeF(f) || f === F.BUSH)) || (res === 'stein' && f === F.ROCK)) {
+      setFeature(s, i, 0);
+      if (isTreeF(f) || f === F.BUSH) g.regrow.push({ i, f, at: absHours(s.time) + 24 * 120 });
+      delete g.res[i];
+    }
+  }
+}
+function setFeature(s, i, f) {
+  s.world.feature[i] = f;
+  tileChanges.push([i, f]);
+}
+
+/** Tägliches Nachwachsen: Beeren/Fasern regenerieren, gefällte Bäume wachsen nach einem Jahr wieder. */
+function regrowDaily(s) {
+  const g = s.game;
+  const season = seasonIdx(s.time);
+  const rate = season === 3 ? 0 : season === 0 ? 0.08 : 0.06;
+  for (const k of Object.keys(g.res)) {
+    const r = g.res[k];
+    for (const res of ['nahrung', 'fasern']) {
+      if (r[res]) { r[res] = Math.max(0, r[res] - capOf(s, +k, res) * rate - 0.2); if (r[res] < 0.01) delete r[res]; }
+    }
+    if (Object.keys(r).length <= 1) delete g.res[k];
+  }
+  const now = absHours(s.time);
+  const keep = [];
+  for (const rg of g.regrow) {
+    if (now >= rg.at) {
+      const occupied = g.buildings.some((b) => tileIdx(s, b.x, b.y) === rg.i);
+      if (!occupied && !s.world.feature[rg.i]) setFeature(s, rg.i, rg.f);
+    } else keep.push(rg);
+  }
+  g.regrow = keep;
+}
+
+// ---------- Neues Spiel / Laden ----------
+export function setupGame(s) {
+  const w = s.world;
+  s.time.hour ??= 8;
+  if (s.game) return;
+  const st = w.start;
+  const camp = { x: st.x, y: st.y };
+  const g = {
+    nextId: 1,
+    camp,
+    stock: { nahrung: 6, wasser: 4, holz: 0, stein: 0, fasern: 0, felle: 0 },
+    people: [], animals: [], buildings: [],
+    res: {}, regrow: [],
+    weather: { kind: 'klar', until: 0 },
+    attract: { total: 0, parts: {} },
+    nextWanderer: 24 * 4,
+    stammDays: 0,
+    tipsSeen: {},
+    log: [],
+    stats: { joined: 0, left: 0, rejected: 0 },
+  };
+  s.game = g;
+  // Lagerplatz freiräumen (Bäume und Felsen um den Startpunkt)
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const x = camp.x + dx, y = camp.y + dy;
+    if (!inMap(s, x, y)) continue;
+    const i = y * w.w + x, f = w.feature[i];
+    if (f && ((!dx && !dy) || f === F.ROCK || isTreeF(f))) setFeature(s, i, 0);
+  }
+  g.buildings.push({ id: g.nextId++, type: 'lagerplatz', x: camp.x, y: camp.y, done: true, progress: 0 });
+  const p = newPerson(s, camp.x + 1, camp.y, true);
+  p.job = 'frei';
+  g.people.push(p);
+  spawnAnimals(s, true);
+  updateAttract(s);
+  tileChanges = [];
+  dirtyBuildings = true;
+  pushEvent('tip', 'Willkommen! Du bist allein. Klicke auf einen Busch, Baum oder Fluss und wähle eine Tätigkeit. Baue bald eine Feuerstelle.');
+}
+
+function newPerson(s, x, y, player) {
+  const g = s.game;
+  const used = new Set(g.people.map((p) => p.name));
+  const free = D.names.filter((n) => !used.has(n));
+  const name = free.length ? free[Math.floor(rnd() * free.length)] : 'Fremde/r';
+  const sk = () => +(0.7 + rnd() * 0.6).toFixed(2);
+  return {
+    id: g.nextId++, name, player: !!player, status: 'member',
+    x, y, dir: 1, anim: 'idle', act: 'Ruht',
+    needs: { hunger: 80, thirst: 80, warmth: 90, energy: 90 },
+    health: 100, mood: 70, lowMood: 0,
+    job: 'auto', pref: null, task: null, path: null, carry: null,
+    skill: { sammeln: sk(), jagen: sk(), bauen: sk() },
+    age: 16 + Math.floor(rnd() * 22),
+    look: { skin: Math.floor(rnd() * 4), hair: Math.floor(rnd() * 5), cloth: Math.floor(rnd() * 4) },
+  };
+}
+
+const ANIMAL_BIOMES = {
+  hase: [B.GRASS, B.STEPPE, B.SAVANNA, B.FOREST, B.HILLS, B.TUNDRA],
+  hirsch: [B.FOREST, B.GRASS, B.TAIGA, B.HILLS],
+  wildschwein: [B.FOREST, B.JUNGLE, B.SWAMP, B.TAIGA],
+};
+function animalCap(s) { return Math.round((s.world.w * s.world.h) / 260); }
+
+function spawnAnimals(s, initial) {
+  const g = s.game, w = s.world;
+  const cap = animalCap(s);
+  const want = initial ? cap : Math.min(cap - g.animals.length, 2);
+  for (let k = 0; k < want; k++) {
+    for (let tries = 0; tries < 40; tries++) {
+      const x = Math.floor(rnd() * w.w), y = Math.floor(rnd() * w.h);
+      const i = y * w.w + x;
+      const b = w.biome[i];
+      const kinds = Object.keys(ANIMAL_BIOMES).filter((kk) => ANIMAL_BIOMES[kk].includes(b));
+      if (!kinds.length) continue;
+      if (!initial && Math.hypot(x - g.camp.x, y - g.camp.y) < 14) continue;
+      if (initial && Math.hypot(x - g.camp.x, y - g.camp.y) < 5) continue;
+      // Hasen häufiger
+      const kind = kinds.includes('hase') && rnd() < 0.45 ? 'hase' : kinds[Math.floor(rnd() * kinds.length)];
+      g.animals.push({ id: g.nextId++, kind, x, y, dir: 1, anim: 'idle', tx: x, ty: y, wait: rnd() * 4, flee: 0 });
+      break;
+    }
+  }
+}
+
+// ---------- Hauptschleife ----------
+/** Rechnet `hours` Spielstunden. Liefert Ereignisse für die Oberfläche. */
+export function advance(s, hours) {
+  const g = s.game;
+  let steps = Math.round(hours / STEP);
+  while (steps-- > 0) {
+    const prevDay = s.time.day, prevHour = s.time.hour;
+    s.time.hour += STEP;
+    if (s.time.hour >= 24) {
+      s.time.hour -= 24;
+      s.time.day += 1;
+      if (s.time.day >= DAYS_PER_YEAR) { s.time.day = 0; s.time.year += 1; pushEvent('yearEnd'); }
+      daily(s);
+      if (s.time.day % 10 === 0) pushEvent('autosave');
+    }
+    if (Math.floor(prevHour) !== Math.floor(s.time.hour)) hourly(s);
+    for (const p of g.people) updatePerson(s, p, STEP);
+    for (const a of g.animals) updateAnimal(s, a, STEP);
+    g.people = g.people.filter((p) => p.status !== 'gone');
+    g.animals = g.animals.filter((a) => !a.dead);
+    void prevDay;
+  }
+}
+
+export function takeEvents() {
+  const e = events; events = [];
+  return e;
+}
+export function takeTileChanges() { const t = tileChanges; tileChanges = []; return t; }
+export function takeBuildingsDirty() { const d = dirtyBuildings; dirtyBuildings = false; return d; }
+function pushEvent(k, text, extra) { events.push({ k, text, ...extra }); }
+
+function hourly(s) {
+  const g = s.game;
+  const h = Math.floor(s.time.hour);
+  // Feuer: verbraucht nachts und bei Kälte Holz aus dem Vorrat
+  const T = temperature(s, g.camp.x, g.camp.y);
+  for (const b of g.buildings) {
+    if (b.type !== 'feuerstelle' || !b.done) continue;
+    const want = isNight(s.time.hour) || T < 10 || hasNearbyPeopleAwakeCold(s, b);
+    if (g.weather.kind === 'sturm' && b.burning && rnd() < 0.15) {
+      b.burning = false; b.outUntil = absHours(s.time) + 3; dirtyBuildings = true;
+      pushEvent('toast', 'Der Sturm hat das Feuer ausgeblasen.');
+      continue;
+    }
+    if (b.outUntil && absHours(s.time) < b.outUntil) continue;
+    if (want) {
+      b.fuel = (b.fuel ?? 0) - 1;
+      if (b.fuel < 0) {
+        if (g.stock.holz >= 1) { g.stock.holz -= 1; b.fuel += 1 / D.balance.fireWoodPerHour; }
+        else { b.fuel = 0; if (b.burning) { b.burning = false; dirtyBuildings = true; pushEvent('tip', 'Das Feuer ist aus: kein Holz mehr im Vorrat.', { key: 'nowood' }); } continue; }
+      }
+      if (!b.burning) { b.burning = true; dirtyBuildings = true; }
+    } else if (b.burning) { b.burning = false; dirtyBuildings = true; }
+  }
+  // Wölfe/Füchse nachts: ohne Feuer und Hecke verschwindet manchmal Nahrung
+  if (isNight(s.time.hour) && g.stock.nahrung > 3) {
+    const safety = g.attract.parts.sicherheit ?? 0;
+    if (rnd() < 0.012 * (1 - safety / 20)) {
+      const lost = Math.min(g.stock.nahrung, 2 + Math.floor(rnd() * 4));
+      g.stock.nahrung -= lost;
+      pushEvent('toast', `Ein Fuchs hat nachts ${lost} Nahrung gestohlen. Feuer und Dornenhecke schützen.`);
+    }
+  }
+  updateAttract(s);
+  if (h >= 7 && h <= 17) maybeWanderer(s);
+  if (h % 3 === 0) tips(s);
+}
+
+function hasNearbyPeopleAwakeCold(s, b) {
+  return s.game.people.some((p) => p.task?.k === 'warm' && dist(p, b) < 3);
+}
+
+function daily(s) {
+  const g = s.game;
+  regrowDaily(s);
+  // Verderb
+  const pit = g.buildings.some((b) => b.done && b.type === 'vorratsgrube');
+  const dry = g.buildings.some((b) => b.done && b.type === 'trockengestell');
+  let spoil = D.balance.foodSpoilPerDay * (pit ? 0.35 : 1) * (dry ? 0.5 : 1) * (seasonIdx(s.time) === 1 ? 1.4 : seasonIdx(s.time) === 3 ? 0.5 : 1);
+  if (g.stock.nahrung > 0) g.stock.nahrung = Math.max(0, g.stock.nahrung - Math.max(0.2, g.stock.nahrung * spoil));
+  clampStock(s);
+  // Wetter
+  const se = seasonIdx(s.time);
+  const r = rnd();
+  const old = g.weather.kind;
+  if (se === 3) g.weather.kind = r < 0.3 ? 'schnee' : r < 0.38 ? 'sturm' : r < 0.55 ? 'wolken' : 'klar';
+  else g.weather.kind = r < 0.2 ? 'regen' : r < 0.25 ? 'sturm' : r < 0.42 ? 'wolken' : 'klar';
+  if (g.weather.kind !== old && (g.weather.kind === 'sturm')) pushEvent('toast', 'Ein Unwetter zieht auf: Schutz und Feuer sind jetzt wichtig.');
+  if (seasonIdx(s.time) === 2 && s.time.day % 30 === 15) pushEvent('tip', 'Der Winter kommt in 15 Tagen. Lege Holz und Nahrung auf Vorrat, im Winter wächst kaum etwas.', { key: 'winter' });
+  if (s.time.day % 30 === 0) pushEvent('season', null);
+  // Tiere nachwachsen
+  if (g.animals.length < animalCap(s)) spawnAnimals(s, false);
+  // Stufen
+  checkStage(s);
+}
+
+// ---------- Temperatur und Wetter ----------
+function biomeTempOffset(b) {
+  switch (b) {
+    case B.TUNDRA: case B.TAIGA: return -6;
+    case B.SNOW: return -12;
+    case B.MOUNTAIN: return -5;
+    case B.DESERT: case B.SAVANNA: return 9;
+    case B.JUNGLE: return 10;
+    default: return 0;
+  }
+}
+export function temperature(s, x, y) {
+  const g = s.game, t = s.time;
+  const i = tileIdx(s, clamp(x, 0, s.world.w - 1), clamp(y, 0, s.world.h - 1));
+  // weicher Übergang zwischen Jahreszeiten
+  const d = (t.day % DAYS_PER_YEAR) / 30;
+  const a = Math.floor(d) % 4, b = (a + 1) % 4, f = Math.max(0, (d % 1) - 0.5) * 2;
+  let T = SEASON_TEMP[a] * (1 - f) + SEASON_TEMP[b] * f;
+  T += biomeTempOffset(s.world.biome[i]);
+  T -= (s.world.height[i] / 255) * 8;
+  const h = t.hour;
+  T += -5 * Math.cos(((h - 3) / 24) * Math.PI * 2) - 1; // kältester Punkt gegen 3 Uhr
+  const wk = g.weather.kind;
+  if (wk === 'regen') T -= 3; else if (wk === 'sturm') T -= 6; else if (wk === 'schnee') T -= 4; else if (wk === 'wolken') T -= 1;
+  return T;
+}
+
+// ---------- Lager, Vorrat, Gebäude ----------
+function capacity(s) {
+  const cap = { nahrung: 0, wasser: 0, holz: 999, stein: 999, fasern: 999, felle: 999 };
+  for (const b of s.game.buildings) {
+    if (!b.done) continue;
+    const st = D.buildings[b.type]?.storage;
+    if (st) for (const [k, v] of Object.entries(st)) cap[k] += v;
+  }
+  return cap;
+}
+function clampStock(s) {
+  const cap = capacity(s), st = s.game.stock;
+  for (const k of Object.keys(st)) st[k] = clamp(st[k], 0, cap[k] ?? 999);
+}
+function members(s) { return s.game.people.filter((p) => p.status === 'member'); }
+function beds(s) {
+  let n = 0;
+  for (const b of s.game.buildings) if (b.done) n += D.buildings[b.type]?.beds ?? 0;
+  return n;
+}
+function burningFires(s) { return s.game.buildings.filter((b) => b.type === 'feuerstelle' && b.done && b.burning); }
+function fires(s) { return s.game.buildings.filter((b) => b.type === 'feuerstelle' && b.done); }
+function dropPoints(s) { return s.game.buildings.filter((b) => b.done && (b.type === 'lagerplatz' || D.buildings[b.type]?.dropoff)); }
+function freshNearCamp(s) {
+  const g = s.game;
+  return nearest(s, g.camp.x, g.camp.y, 6, (i) => isFresh(biomeAt(s, i))) >= 0;
+}
+
+function foodDays(s) {
+  const n = Math.max(1, members(s).length);
+  return s.game.stock.nahrung / (n * (24 * D.balance.hungerPerHour) / D.balance.foodPerMeal);
+}
+function waterDays(s) {
+  const n = Math.max(1, members(s).length);
+  return s.game.stock.wasser / (n * (24 * D.balance.thirstPerHour) / D.balance.waterPerDrink);
+}
+
+function updateAttract(s) {
+  const g = s.game;
+  const n = Math.max(1, members(s).length);
+  const parts = {};
+  parts.nahrung = clamp((foodDays(s) / 7) * 20, 0, 20);
+  parts.wasser = freshNearCamp(s) ? 20 : clamp((waterDays(s) / 3) * 20, 0, 20);
+  parts.unterkunft = clamp((beds(s) / (n + 1)) * 20, 0, 20);
+  const hedges = Math.min(2, g.buildings.filter((b) => b.done && b.type === 'dornenhecke').length);
+  parts.sicherheit = clamp((fires(s).length ? 7 : 0) + Math.min(n, 4) * 1.5 + hedges * 5, 0, 20);
+  const fr = fires(s);
+  parts.feuer = fr.length ? clamp(10 + Math.min(10, g.stock.holz / 1.2), 0, 20) : 0;
+  const total = Object.values(parts).reduce((a, b) => a + b, 0);
+  g.attract = { total: Math.round(total), parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
+}
+
+// ---------- Wanderer ----------
+function maybeWanderer(s) {
+  const g = s.game;
+  if (g.people.some((p) => p.status === 'wanderer')) return;
+  const now = absHours(s.time);
+  if (now < g.nextWanderer) return;
+  const min = D.balance.wandererMinAttract;
+  if (g.attract.total < min) {
+    g.nextWanderer = now + 24;
+    return;
+  }
+  // je attraktiver, desto häufiger
+  const gapDays = (3 + rnd() * 4) * (60 / Math.max(40, g.attract.total));
+  g.nextWanderer = now + gapDays * 24;
+  // Startpunkt in 16–26 Feldern Entfernung, begehbar und erreichbar
+  const P = finder(s);
+  for (let tries = 0; tries < 30; tries++) {
+    const ang = rnd() * Math.PI * 2, r = 16 + rnd() * 10;
+    const x = Math.round(g.camp.x + Math.cos(ang) * r), y = Math.round(g.camp.y + Math.sin(ang) * r);
+    if (!inMap(s, x, y)) continue;
+    const i = y * s.world.w + x;
+    if (!P.passable(i) || isWaterB(biomeAt(s, i))) continue;
+    const path = P.find(x, y, g.camp.x, g.camp.y);
+    if (!path) continue;
+    const p = newPerson(s, x, y, false);
+    p.status = 'wanderer';
+    p.job = 'auto';
+    p.needs = { hunger: 45 + rnd() * 20, thirst: 50 + rnd() * 20, warmth: 70, energy: 60 };
+    p.task = { k: 'arrive' };
+    p.path = path;
+    p.act = 'Kommt näher';
+    g.people.push(p);
+    pushEvent('wanderer', `${p.name} wandert auf dein Lager zu.`, { pid: p.id });
+    return;
+  }
+}
+
+function evaluateWanderer(s, p) {
+  const g = s.game;
+  const n = members(s).length + 1;
+  const needFood = n * 3 * (24 * D.balance.hungerPerHour) / D.balance.foodPerMeal;
+  const reasons = [];
+  if (g.stock.nahrung < needFood) reasons.push(`zu wenig Nahrung (braucht ${Math.ceil(needFood)} für 3 Tage, ihr habt ${Math.floor(g.stock.nahrung)})`);
+  if (!freshNearCamp(s) && g.stock.wasser < n * 2) reasons.push('kein Wasser in der Nähe und zu wenig Vorrat');
+  if (seasonIdx(s.time) === 3 && beds(s) < n) reasons.push('im Winter ohne Schlafplatz');
+  if (!reasons.length) {
+    p.status = 'member';
+    p.task = null; p.path = null;
+    g.stats.joined++;
+    pushEvent('joined', `${p.name} bleibt und gehört jetzt zu euch.`, { pid: p.id });
+    checkStage(s);
+  } else {
+    g.stats.rejected++;
+    leave(s, p, `${p.name} zieht weiter: ${reasons.join(', ')}.`, 'rejected');
+  }
+}
+
+function leave(s, p, text, kind = 'left') {
+  const g = s.game;
+  p.status = 'leaving';
+  p.task = { k: 'leave' };
+  p.carry = null;
+  p.act = 'Zieht weiter';
+  const P = finder(s);
+  for (let tries = 0; tries < 20; tries++) {
+    const ang = rnd() * Math.PI * 2, r = 20 + rnd() * 8;
+    const x = Math.round(g.camp.x + Math.cos(ang) * r), y = Math.round(g.camp.y + Math.sin(ang) * r);
+    if (!inMap(s, x, y)) continue;
+    const path = P.find(Math.round(p.x), Math.round(p.y), x, y);
+    if (path) { p.path = path; break; }
+  }
+  if (!p.path) p.status = 'gone';
+  pushEvent(kind, text, { pid: p.id });
+}
+
+// ---------- Stufen ----------
+function checkStage(s) {
+  const g = s.game;
+  const n = members(s).length;
+  if (s.stage === 'einzelperson' && n >= 2) {
+    s.stage = 'sippe';
+    pushEvent('stage', 'Ihr seid jetzt eine Sippe! Teilt die Arbeit auf: einer jagt, einer sammelt Holz.', { stage: 'sippe' });
+  }
+  if (s.stage === 'sippe') {
+    const ms = members(s);
+    const ok = n >= D.balance.stammPeople && foodDays(s) >= 2 && ms.every((p) => avgNeeds(p) >= 40);
+    if (ok) g.stammDays++; else g.stammDays = 0;
+    if (g.stammDays >= D.balance.stammDays) {
+      s.stage = 'stamm';
+      pushEvent('stage', `Aus deiner Sippe ist ein Stamm geworden: ${n} Menschen, dauerhaft versorgt. Phase 1 geschafft!`, { stage: 'stamm' });
+    }
+  }
+}
+
+// ---------- Personen ----------
+function avgNeeds(p) { const n = p.needs; return (n.hunger + n.thirst + n.warmth + n.energy) / 4; }
+
+function updatePerson(s, p, dt) {
+  const g = s.game;
+  const B_ = D.balance;
+  const n = p.needs;
+  const T = temperature(s, p.x, p.y);
+  const sleeping = p.task?.k === 'sleep' && p.task.asleep;
+  const working = p.anim === 'work';
+  // Bedürfnisse
+  n.hunger -= B_.hungerPerHour * dt * (working ? 1.15 : 1);
+  n.thirst -= B_.thirstPerHour * dt * (T > 26 ? 1.5 : 1) * (sleeping ? 0.6 : 1);
+  if (sleeping) n.energy += (p.task.bed ? 13 : 8) * dt;
+  else n.energy -= (working ? B_.energyPerHourWork : 2.2) * dt;
+  // Wärme
+  const nearFire = burningFires(s).some((f) => dist(p, f) < 2.6);
+  if (nearFire) n.warmth += 12 * dt;
+  else if (T >= 12) n.warmth += 3 * dt;
+  else {
+    let loss = (12 - T) * 0.2;
+    if (p.anim === 'walk' || p.anim === 'work') loss *= 0.6; // Bewegung hält warm
+    if (sleeping) loss *= p.task.bed ? 1 - (p.task.shelter ?? 0.5) : 0.75;
+    if (g.stock.felle >= members(s).length && g.stock.felle > 0) loss *= 0.6;
+    if (g.weather.kind === 'regen' || g.weather.kind === 'sturm' || g.weather.kind === 'schnee') loss *= sleeping && p.task.bed ? 1 : 1.3;
+    n.warmth -= loss * dt;
+  }
+  for (const k of ['hunger', 'thirst', 'warmth', 'energy']) n[k] = clamp(n[k], 0, 100);
+
+  // Essen und Trinken aus dem Vorrat (Wasserschlauch, Proviant) – passiert nebenbei
+  const isMember = p.status === 'member';
+  if (n.hunger < 55) {
+    const cooked = fires(s).length ? 1.25 : 1;
+    if (isMember && g.stock.nahrung >= 1) { g.stock.nahrung -= 1; n.hunger += B_.foodPerMeal * cooked; }
+    else if (p.carry?.res === 'nahrung' && p.carry.amt >= 1) { p.carry.amt -= 1; n.hunger += B_.foodPerMeal; }
+  }
+  if (n.thirst < 60) {
+    const here = tileIdx(s, p.x, p.y);
+    if (nearest(s, p.x, p.y, 1, (i) => isFresh(biomeAt(s, i))) >= 0 || isFresh(biomeAt(s, here))) n.thirst = 100;
+    else if (isMember && g.stock.wasser >= 1) { g.stock.wasser -= 1; n.thirst += B_.waterPerDrink; }
+    else if (p.carry?.res === 'wasser' && p.carry.amt >= 1) { p.carry.amt -= 1; n.thirst += B_.waterPerDrink; }
+  }
+  n.hunger = Math.min(100, n.hunger); n.thirst = Math.min(100, n.thirst);
+
+  // Gesundheit
+  let zero = 0;
+  for (const k of ['hunger', 'thirst', 'warmth', 'energy']) if (n[k] <= 0) zero++;
+  if (zero) p.health -= 2 * zero * dt;
+  else if (Math.min(n.hunger, n.thirst, n.warmth, n.energy) > 35) p.health += 1 * dt;
+  p.health = clamp(p.health, 0, 100);
+  p.mood = Math.round(clamp(avgNeeds(p) * 0.6 + g.attract.total * 0.25 + p.health * 0.15, 0, 100));
+
+  if (p.health <= 0) { collapse(s, p); return; }
+
+  // Unzufriedene ziehen weiter (nicht du selbst)
+  if (isMember && !p.player) {
+    if (p.mood < 28) p.lowMood += dt; else p.lowMood = Math.max(0, p.lowMood - dt * 0.5);
+    if (p.lowMood > 72) { leave(s, p, `${p.name} ist unzufrieden und verlässt euch.`); g.stats.left++; return; }
+  }
+
+  think(s, p, T);
+  act(s, p, dt);
+}
+
+function collapse(s, p) {
+  const g = s.game;
+  if (p.player) {
+    p.health = 30;
+    p.needs.hunger = Math.max(p.needs.hunger, 35);
+    p.needs.thirst = Math.max(p.needs.thirst, 40);
+    p.needs.warmth = Math.max(p.needs.warmth, 40);
+    p.task = { k: 'sleep', asleep: true, until: absHours(s.time) + 10, forced: true };
+    p.path = null;
+    p.carry = null;
+    pushEvent('collapse', 'Du bist vor Erschöpfung zusammengebrochen und hast dich mühsam erholt. Achte auf Essen, Wasser und Wärme.');
+  } else if (p.status === 'member') {
+    g.stats.left++;
+    p.health = 25;
+    leave(s, p, `${p.name} ist entkräftet und zieht weg, um zu überleben.`);
+  } else {
+    p.status = 'gone';
+  }
+}
+
+/** Entscheidet, was eine Person als Nächstes tut, wenn sie gerade nichts Dringendes macht. */
+function think(s, p, T) {
+  const g = s.game;
+  const n = p.needs;
+  const k = p.task?.k;
+  if (p.status === 'wanderer' || p.status === 'leaving') return;
+  const night = isNight(s.time.hour);
+  if (k === 'sleep' || k === 'drink') return;
+  if (k === 'warm' && !night && n.energy >= 12) return;
+  // Schlafen
+  if ((night && k !== 'deliver') || n.energy < 12) {
+    if (p.carry && p.carry.amt > 0 && k !== 'deliver' && dropPoints(s).some((d) => dist(p, d) < 12)) { startDeliver(s, p); return; }
+    startSleep(s, p);
+    return;
+  }
+  // Wärmen
+  if (n.warmth < 28 && T < 14) {
+    const f = (g.stock.holz >= 1 ? nearestOf(p, fires(s)) : null) ?? nearestOf(p, burningFires(s));
+    if (f) { const sp = spotAround(s, f, p, 1, 1.8); p.task = { k: 'warm', id: f.id, until: absHours(s.time) + 3 }; p.path = pathTo(s, p, sp.x, sp.y); p.act = 'Wärmt sich am Feuer'; return; }
+    const hut = nearestOf(p, g.buildings.filter((b) => b.done && D.buildings[b.type]?.shelter));
+    if (hut) { p.task = { k: 'warm', id: hut.id, hut: D.buildings[hut.type].shelter, until: absHours(s.time) + 3 }; p.path = pathTo(s, p, hut.x, hut.y + 1); p.act = 'Wärmt sich in der Hütte'; return; }
+  }
+  // Trinken, wenn kein Vorrat
+  if (n.thirst < 25 && g.stock.wasser < 1 && !(p.carry?.res === 'wasser' && p.carry.amt >= 1)) {
+    const wi = nearest(s, p.x, p.y, 40, (i) => isFresh(biomeAt(s, i)));
+    if (wi >= 0) {
+      const st = standNear(s, wi, p);
+      if (st >= 0) { p.task = { k: 'drink' }; p.path = pathTo(s, p, st % W_(s), (st / W_(s)) | 0); p.act = 'Geht trinken'; return; }
+    }
+  }
+  if (k) return; // beschäftigt
+  // Arbeit
+  let job = p.job;
+  if (job === 'auto') job = chooseAutoJob(s, p);
+  if (job === 'frei') {
+    // „Nur auf Befehl“ heißt trotzdem: sich selbst versorgen, wenn nichts mehr da ist
+    if (n.hunger < 35 && g.stock.nahrung < 1) {
+      const fishable = nearest(s, p.x, p.y, 6, (i) => capOf(s, i, 'fischen') > 0) >= 0;
+      startJob(s, p, seasonIdx(s.time) === 3 && fishable ? 'fischen' : 'sammeln');
+      if (p.task) { p.act = 'Sucht sich etwas zu essen'; return; }
+    }
+    idle(s, p);
+    return;
+  }
+  startJob(s, p, job);
+}
+
+function nearestOf(p, list) {
+  let best = null, bd = Infinity;
+  for (const b of list) { const d = dist(p, b); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+
+function pathTo(s, p, x, y) {
+  const P = finder(s);
+  let ti = tileIdx(s, clamp(x, 0, s.world.w - 1), clamp(y, 0, s.world.h - 1));
+  if (!P.passable(ti) || isWaterB(biomeAt(s, ti)) && biomeAt(s, ti) !== B.RIVER) { const st = standNear(s, ti, p); if (st >= 0) ti = st; }
+  const tx = ti % W_(s), ty = (ti / W_(s)) | 0;
+  return P.find(Math.round(p.x), Math.round(p.y), tx, ty) ?? [];
+}
+
+const JOB_RES = { sammeln: 'nahrung', holz: 'holz', stein: 'stein', fasern: 'fasern', wasser: 'wasser', fischen: 'fischen' };
+
+function chooseAutoJob(s, p) {
+  const g = s.game;
+  const others = {};
+  for (const q of members(s)) {
+    if (q === p) continue;
+    const j = q.task?.job ?? (q.job !== 'auto' ? q.job : null);
+    if (j) others[j] = (others[j] ?? 0) + 1;
+  }
+  const fd = foodDays(s);
+  const sc = {};
+  const sites = g.buildings.filter((b) => !b.done);
+  sc.bauen = sites.length ? 6 + sites.length : 0;
+  const season = seasonIdx(s.time);
+  // Im Herbst für den Winter vorsorgen: Lager möglichst voll
+  const capFood = capacity(s).nahrung;
+  const fill = g.stock.nahrung / Math.max(1, capFood);
+  let food = fd < 2 ? 9 : fd < 5 ? 6 : fd < 10 ? 3 : 1;
+  if (season === 2 && fill < 0.9) food = Math.max(food, 5);
+  const animalsNear = g.animals.some((a) => Math.hypot(a.x - g.camp.x, a.y - g.camp.y) < 22);
+  sc.sammeln = food * (season === 3 ? 0.3 : 1) * p.skill.sammeln;
+  const needHides = g.stock.felle < 3 && g.buildings.some((b) => b.type === 'laubhuette') ? 1 : 0;
+  sc.jagen = animalsNear ? (food * 0.8 * p.skill.jagen + needHides) * Math.pow(0.6, p.huntFails ?? 0) : 0;
+  sc.fischen = nearest(s, g.camp.x, g.camp.y, 10, (i) => capOf(s, i, 'fischen') > 0) >= 0 ? food * (season === 3 ? 0.8 : 0.5) : 0;
+  sc.wasser = freshNearCamp(s) ? 0 : waterDays(s) < 2 ? 8 : waterDays(s) < 4 ? 3 : 0.5;
+  const wood = g.stock.holz;
+  sc.holz = wood < 5 ? 5 : wood < 15 ? 3 : wood < 30 ? 1.5 : 0.3;
+  if (season === 2 || season === 3) sc.holz *= 1.5;
+  if (season === 2 && wood < 40) sc.holz = Math.max(sc.holz, 3);
+  sc.fasern = g.stock.fasern < 6 ? 2.5 : g.stock.fasern < 15 ? 1 : 0.2;
+  sc.stein = g.stock.stein < 6 ? 2.2 : g.stock.stein < 15 ? 0.8 : 0.1;
+  // Ohne Feuerstelle zuerst Material dafür
+  if (!g.buildings.some((b) => b.type === 'feuerstelle')) {
+    if (g.stock.stein < 4) sc.stein = Math.max(sc.stein, 6);
+    if (g.stock.holz < 5) sc.holz = Math.max(sc.holz, 6);
+  }
+  let best = 'sammeln', bv = -1;
+  for (const [j, v] of Object.entries(sc)) {
+    const val = v / (1 + (others[j] ?? 0) * 1.4);
+    if (val > bv) { bv = val; best = j; }
+  }
+  return best;
+}
+
+function startJob(s, p, job) {
+  const g = s.game;
+  // Andere Ladung zuerst abliefern
+  if (p.carry && p.carry.amt > 0 && (JOB_RES[job] !== p.carry.res || job === 'bauen' || job === 'jagen')) { startDeliver(s, p); return; }
+  if (job === 'bauen') {
+    const sites = g.buildings.filter((b) => !b.done);
+    const site = p.pref?.site ? sites.find((b) => b.id === p.pref.site) ?? nearestOf(p, sites) : nearestOf(p, sites);
+    if (!site) { if (p.after) { p.job = p.after; p.after = null; } else if (p.job === 'bauen') idle(s, p); return; }
+    p.task = { k: 'build', id: site.id, job };
+    const sp = spotAround(s, site, p, 1, 1.5);
+    p.path = pathTo(s, p, sp.x, sp.y);
+    p.act = `Baut ${D.buildings[site.type].name}`;
+    return;
+  }
+  if (job === 'jagen') {
+    const from = p.pref ?? g.camp;
+    let best = null, bd = Infinity;
+    for (const a of g.animals) {
+      const d = Math.hypot(a.x - from.x, a.y - from.y) + Math.hypot(a.x - p.x, a.y - p.y) * 0.5;
+      if (d < bd && Math.hypot(a.x - g.camp.x, a.y - g.camp.y) < 30 && !p.badA?.includes(a.id) && !g.people.some((q) => q !== p && q.task?.aid === a.id)) { bd = d; best = a; }
+    }
+    if (!best) { p.act = 'Kein Wild in der Nähe'; idle(s, p); return; }
+    p.task = { k: 'hunt', aid: best.id, job, since: absHours(s.time), tries: 0 };
+    p.path = pathTo(s, p, best.x, best.y);
+    p.act = `Jagt ${D.animals[best.kind].name}`;
+    return;
+  }
+  const res = JOB_RES[job];
+  if (!res) { idle(s, p); return; }
+  const from = p.pref ?? (dist(p, g.camp) < 14 ? p : g.camp);
+  const claimed = new Set(g.people.filter((q) => q !== p && q.task?.tile != null).map((q) => q.task.tile));
+  const ti = nearest(s, from.x, from.y, 28, (i) => !claimed.has(i) && available(s, i, res) >= 1 && (res !== 'nahrung' || seasonIdx(s.time) !== 3 || s.world.feature[i] !== F.BUSH || true));
+  if (ti < 0) {
+    p.act = `Nichts mehr zu finden (${D.jobs[job].name})`;
+    p.pref = null;
+    idle(s, p);
+    if (p.player) pushEvent('tip', `In der Nähe gibt es nichts mehr für „${D.jobs[job].name}“. Such dir ein anderes Feld.`, { key: 'none-' + job });
+    return;
+  }
+  const st = standNear(s, ti, p);
+  if (st < 0) { p.pref = null; idle(s, p); return; }
+  p.task = { k: 'gather', tile: ti, res, job, stand: st };
+  p.path = finder(s).find(Math.round(p.x), Math.round(p.y), st % W_(s), (st / W_(s)) | 0) ?? [];
+  p.act = `${D.jobs[job].name}`;
+}
+
+/** Freier Platz rund um ein Gebäude/Feuer (kein Wasser, kein anderes Gebäude). */
+function spotAround(s, c, p, rMin = 1.2, rMax = 2) {
+  const P = finder(s);
+  const g = s.game;
+  for (let tries = 0; tries < 14; tries++) {
+    const a = rnd() * Math.PI * 2, r = rMin + rnd() * (rMax - rMin);
+    const x = Math.round(c.x + Math.cos(a) * r), y = Math.round(c.y + Math.sin(a) * r);
+    if (!inMap(s, x, y) || (x === c.x && y === c.y)) continue;
+    const i = y * s.world.w + x;
+    if (!P.passable(i) || isWaterB(biomeAt(s, i))) continue;
+    if (g.buildings.some((b) => b.x === x && b.y === y)) continue;
+    return { x, y };
+  }
+  return { x: c.x + 1, y: c.y };
+}
+
+function idle(s, p) {
+  const g = s.game;
+  const f = nearestOf(p, fires(s)) ?? g.camp;
+  const d = dist(p, f);
+  const now = absHours(s.time);
+  const onBuilding = g.buildings.some((b) => b.x === Math.round(p.x) && b.y === Math.round(p.y));
+  if (d > 2.4 || d < 0.9 || onBuilding) {
+    const sp = spotAround(s, f, p);
+    p.task = { k: 'idle', until: now + 1.5 + rnd() * 2, sit: true, fx: f.x, fy: f.y };
+    p.path = finder(s).find(Math.round(p.x), Math.round(p.y), sp.x, sp.y) ?? [];
+  } else {
+    p.task = { k: 'idle', until: now + 1 + rnd() * 2, sit: true, fx: f.x, fy: f.y };
+    p.path = null;
+  }
+  p.act = p.job === 'frei' ? 'Wartet auf Befehle' : 'Ruht am Feuer';
+}
+
+function startDeliver(s, p) {
+  const d = nearestOf(p, dropPoints(s)) ?? s.game.camp;
+  p.task = { k: 'deliver', id: d.id };
+  const sp = spotAround(s, d, p, 1, 1.5);
+  p.path = pathTo(s, p, sp.x, sp.y);
+  p.act = 'Bringt Vorrat ins Lager';
+}
+
+function startSleep(s, p) {
+  const g = s.game;
+  // freier Schlafplatz in einer Hütte?
+  const used = {};
+  for (const q of g.people) if (q !== p && q.task?.k === 'sleep' && q.task.bed) used[q.task.bed] = (used[q.task.bed] ?? 0) + 1;
+  let bed = null;
+  const huts = g.buildings.filter((b) => b.done && D.buildings[b.type]?.beds).sort((a, b) => (D.buildings[b.type].shelter ?? 0) - (D.buildings[a.type].shelter ?? 0));
+  for (const h of huts) if ((used[h.id] ?? 0) < D.buildings[h.type].beds) { bed = h; break; }
+  const target = bed ?? nearestOf(p, fires(s)) ?? g.camp;
+  p.task = { k: 'sleep', bed: bed?.id ?? null, shelter: bed ? D.buildings[bed.type].shelter : 0, asleep: false };
+  const sp = bed ? { x: bed.x, y: bed.y + 1 } : spotAround(s, target, p, 1.2, 2.2);
+  p.path = pathTo(s, p, sp.x, sp.y);
+  p.act = bed ? `Geht schlafen (${D.buildings[bed.type].name})` : 'Schläft unter freiem Himmel';
+}
+
+/** Bewegung entlang des Pfads. true = angekommen. */
+function move(s, p, dt, speedMul = 1) {
+  if (!p.path || !p.path.length) return true;
+  const W = W_(s);
+  let budget = D.balance.walkTilesPerHour * dt * speedMul;
+  if (p.needs && (p.needs.energy < 15 || p.health < 30)) budget *= 0.65;
+  while (budget > 0 && p.path.length) {
+    const ni = p.path[0];
+    const tx = ni % W, ty = (ni / W) | 0;
+    const dx = tx - p.x, dy = ty - p.y;
+    const d = Math.hypot(dx, dy);
+    const cost = BIOMES[s.world.biome[ni]].moveCost;
+    const c = cost >= 99 ? 1 : Math.max(1, cost);
+    const stepLen = budget / c;
+    if (d <= stepLen) {
+      p.x = tx; p.y = ty; p.path.shift();
+      budget -= d * c;
+    } else {
+      p.x += (dx / d) * stepLen; p.y += (dy / d) * stepLen;
+      budget = 0;
+    }
+    // Blickrichtung auf dem Bildschirm: x-y wächst nach rechts
+    const sx = dx - dy;
+    if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1;
+  }
+  p.anim = 'walk';
+  return !p.path.length;
+}
+
+function act(s, p, dt) {
+  const g = s.game;
+  const t = p.task;
+  p.anim = 'idle';
+  if (!t) return;
+  const now = absHours(s.time);
+  switch (t.k) {
+    case 'arrive': {
+      if (move(s, p, dt)) evaluateWanderer(s, p);
+      break;
+    }
+    case 'leave': {
+      if (move(s, p, dt)) p.status = 'gone';
+      break;
+    }
+    case 'idle': {
+      if (!move(s, p, dt, 0.7)) break;
+      p.anim = t.sit ? 'sit' : 'idle';
+      if (t.fx != null) { const sx = (t.fx - p.x) - (t.fy - p.y); if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1; }
+      if (now >= t.until) p.task = null;
+      break;
+    }
+    case 'sleep': {
+      if (!t.asleep) {
+        if (!move(s, p, dt)) break;
+        t.asleep = true;
+      }
+      p.anim = 'sleep';
+      p.act = t.bed ? 'Schläft in der Hütte' : t.forced ? 'Erholt sich' : 'Schläft am Feuer';
+      const night = isNight(s.time.hour);
+      if ((t.until && now >= t.until) || (!t.until && !night && p.needs.energy > 70) || (!t.until && p.needs.energy >= 99 && !night)) p.task = null;
+      if (p.needs.thirst < 15 || p.needs.hunger < 8) { if (!t.forced) p.task = null; }
+      break;
+    }
+    case 'warm': {
+      if (!move(s, p, dt)) break;
+      p.anim = 'idle';
+      const f = g.buildings.find((b) => b.id === t.id);
+      if (!f) { p.task = null; break; }
+      p.anim = 'sit';
+      { const sx = (f.x - p.x) - (f.y - p.y); if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1; }
+      if (t.hut) p.needs.warmth += 6 * t.hut * dt;
+      else if (!f.burning && g.stock.holz < 1) { p.task = null; break; }
+      if (p.needs.warmth >= 85 || now >= t.until) p.task = null;
+      break;
+    }
+    case 'drink': {
+      if (move(s, p, dt)) { p.needs.thirst = 100; p.task = null; }
+      break;
+    }
+    case 'deliver': {
+      if (!move(s, p, dt)) break;
+      if (p.carry && p.carry.amt > 0) {
+        const cap = capacity(s);
+        const before = g.stock[p.carry.res] ?? 0;
+        g.stock[p.carry.res] = Math.min(cap[p.carry.res] ?? 999, before + p.carry.amt);
+        const lost = before + p.carry.amt - g.stock[p.carry.res];
+        if (lost > 0.5 && p.carry.res === 'nahrung') pushEvent('tip', 'Das Lager ist voll, Nahrung verdirbt. Eine Vorratsgrube schafft Platz.', { key: 'fullfood' });
+        if (lost > 0.5 && p.carry.res === 'wasser') pushEvent('tip', 'Kein Platz mehr für Wasser. Wasserschläuche schaffen Platz.', { key: 'fullwater' });
+        if (p.carry.hide) g.stock.felle += p.carry.hide;
+      }
+      p.carry = null;
+      p.task = null;
+      updateAttract(s);
+      break;
+    }
+    case 'gather': {
+      if (!move(s, p, dt)) break;
+      const res = t.res;
+      const avail = available(s, t.tile, res);
+      const cap = D.balance.carry;
+      if (avail < 0.05 || (p.carry && p.carry.amt >= cap)) {
+        if (p.carry && p.carry.amt >= cap * 0.5) startDeliver(s, p);
+        else { p.pref = { x: t.tile % W_(s), y: (t.tile / W_(s)) | 0 }; p.task = null; }
+        break;
+      }
+      p.anim = 'work';
+      const tx = t.tile % W_(s), ty = (t.tile / W_(s)) | 0;
+      if (tx !== Math.round(p.x) || ty !== Math.round(p.y)) { const sx = (tx - p.x) - (ty - p.y); if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1; }
+      const se = seasonIdx(s.time);
+      let rate = { nahrung: 2.4, holz: 2.2, stein: 1.6, fasern: 3, wasser: 8, fischen: 1.1 }[res];
+      if (res === 'nahrung') rate *= [0.8, 1, 1.3, 0.25][se] * p.skill.sammeln;
+      if (res === 'fischen') rate *= [1, 1.1, 1, 0.85][se] * (biomeAt(s, t.tile) === B.RIVER ? 1.2 : 1);
+      if (res === 'holz' || res === 'stein') rate *= 0.8 + p.skill.bauen * 0.2;
+      const amt = Math.min(rate * dt, avail, cap - (p.carry?.amt ?? 0));
+      const carryRes = res === 'fischen' ? 'nahrung' : res;
+      if (!p.carry || p.carry.res !== carryRes) p.carry = { res: carryRes, amt: 0 };
+      p.carry.amt += amt;
+      if (capOf(s, t.tile, res) < 999) take(s, t.tile, res, amt);
+      p.act = { nahrung: 'Sammelt', holz: 'Fällt Holz', stein: 'Bricht Steine', fasern: 'Schneidet Fasern', wasser: 'Schöpft Wasser', fischen: 'Fischt' }[res];
+      if (p.carry.amt >= cap - 0.01) startDeliver(s, p);
+      break;
+    }
+    case 'hunt': {
+      const a = g.animals.find((x) => x.id === t.aid);
+      if (!a) { p.task = null; break; }
+      if (now - t.since > 8) { p.act = 'Jagd erfolglos'; p.task = null; huntFail(p); break; }
+      const d = Math.hypot(a.x - p.x, a.y - p.y);
+      if (d > 1.3) {
+        // Ziel verfolgen, Pfad gelegentlich neu
+        if (!p.path || !p.path.length || (t.repath ?? 0) <= now) {
+          p.path = finder(s).find(Math.round(p.x), Math.round(p.y), Math.round(a.x), Math.round(a.y), 6000) ?? [];
+          t.repath = now + 0.6;
+          if (!p.path.length && d > 2) { (p.badA ??= []).push(a.id); if (p.badA.length > 8) p.badA.shift(); p.task = null; huntFail(p); break; }
+        }
+        move(s, p, dt, 1.1);
+        if (d < 4 && a.flee <= 0 && rnd() < 0.15 * dt * (1.4 - p.skill.jagen * 0.6)) startle(s, a, p);
+        break;
+      }
+      p.path = null;
+      p.anim = 'work';
+      const sx = (a.x - p.x) - (a.y - p.y);
+      if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1;
+      t.cd = (t.cd ?? 0) - dt;
+      if (t.cd > 0) break;
+      t.cd = 0.5;
+      const info = D.animals[a.kind];
+      if (rnd() < info.chance * p.skill.jagen) {
+        a.dead = true;
+        p.carry = { res: 'nahrung', amt: info.meat, hide: info.hide };
+        p.huntFails = 0;
+        pushEvent('hunt', `${p.player ? 'Du hast' : p.name + ' hat'} ${info.art} ${info.name} erlegt (+${info.meat} Nahrung${info.hide ? ', +1 Fell' : ''}).`);
+        startDeliver(s, p);
+      } else {
+        startle(s, a, p);
+      }
+      break;
+    }
+    case 'build': {
+      const b = g.buildings.find((x) => x.id === t.id && !x.done);
+      if (!b) { p.task = null; if (p.after) { p.job = p.after; p.after = null; } break; }
+      if (!move(s, p, dt)) break;
+      p.anim = 'work';
+      const sx = (b.x - p.x) - (b.y - p.y);
+      if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1;
+      b.progress += dt * p.skill.bauen;
+      const work = D.buildings[b.type].work;
+      dirtyBuildings = true;
+      if (b.progress >= work) {
+        b.done = true;
+        b.progress = work;
+        if (b.type === 'feuerstelle') { b.fuel = 0; }
+        pushEvent('built', `${D.buildings[b.type].name} ist fertig.`, { bid: b.id });
+        updateAttract(s);
+        p.task = null;
+        if (p.after && !g.buildings.some((x) => !x.done)) { p.job = p.after; p.after = null; }
+      }
+      break;
+    }
+  }
+}
+
+// ---------- Tiere ----------
+function huntFail(p) { p.huntFails = Math.min(5, (p.huntFails ?? 0) + 1); }
+
+function startle(s, a, from) {
+  const dx = a.x - from.x, dy = a.y - from.y, d = Math.hypot(dx, dy) || 1;
+  a.flee = 1.2;
+  a.tx = Math.round(a.x + (dx / d) * 6 + (rnd() - 0.5) * 3);
+  a.ty = Math.round(a.y + (dy / d) * 6 + (rnd() - 0.5) * 3);
+  a.wait = 0;
+}
+
+function updateAnimal(s, a, dt) {
+  const P = finder(s);
+  a.anim = 'idle';
+  if (a.flee > 0) a.flee -= dt;
+  if (a.wait > 0) { a.wait -= dt; if (rnd() < 0.02) a.anim = 'graze'; return; }
+  const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
+  if (d < 0.1) {
+    a.wait = 0.5 + rnd() * 4;
+    // neues Ziel in der Nähe, passendes Gelände
+    for (let tries = 0; tries < 6; tries++) {
+      const nx = Math.round(a.x + (rnd() - 0.5) * 8), ny = Math.round(a.y + (rnd() - 0.5) * 8);
+      if (!inMap(s, nx, ny)) continue;
+      const i = ny * s.world.w + nx;
+      if (!P.passable(i) || isWaterB(biomeAt(s, i))) continue;
+      if (!ANIMAL_BIOMES[a.kind].includes(biomeAt(s, i)) && rnd() < 0.8) continue;
+      a.tx = nx; a.ty = ny; break;
+    }
+    return;
+  }
+  const sp = D.animals[a.kind].speed * (a.flee > 0 ? 1.6 : 0.35) * dt;
+  const st = Math.min(sp, d);
+  const nx = a.x + (dx / d) * st, ny = a.y + (dy / d) * st;
+  const ni = tileIdx(s, clamp(nx, 0, s.world.w - 1), clamp(ny, 0, s.world.h - 1));
+  if (!P.passable(ni) || (isWaterB(biomeAt(s, ni)) && biomeAt(s, ni) !== B.RIVER)) { a.tx = Math.round(a.x); a.ty = Math.round(a.y); a.x = a.tx; a.y = a.ty; return; }
+  a.x = nx; a.y = ny;
+  const sx = dx - dy;
+  if (Math.abs(sx) > 0.05) a.dir = sx > 0 ? 1 : -1;
+  a.anim = a.flee > 0 ? 'run' : 'walk';
+}
+
+// ---------- Tipps ----------
+function tips(s) {
+  const g = s.game;
+  const now = absHours(s.time);
+  const show = (key, text, everyH = 48) => {
+    const last = g.tipsSeen[key];
+    if (last != null && now - last < everyH) return false;
+    g.tipsSeen[key] = now;
+    pushEvent('tip', text, { key });
+    return true;
+  };
+  const me = g.people.find((p) => p.player);
+  const hasFire = g.buildings.some((b) => b.type === 'feuerstelle');
+  if (!hasFire && now > 10) { if (show('fire', 'Tipp: Baue eine Feuerstelle (Bauen-Knopf unten). Sie wärmt, schützt nachts und lockt Wanderer an.', 36)) return; }
+  if (me && me.needs.thirst < 35 && !freshNearCamp(s) && g.stock.wasser < 2) { if (show('water', 'Du hast Durst. Hol Wasser aus einem Fluss oder See: Feld anklicken → „Wasser holen“.', 24)) return; }
+  if (foodDays(s) < 1.5) { if (show('food', 'Vorrat knapp: Sammle Beeren an Büschen oder jage Wild.', 30)) return; }
+  if (me && me.needs.warmth < 35) { if (show('cold', 'Dir ist kalt. Ein Feuer und eine Hütte halten warm, Felle als Kleidung helfen auch.', 30)) return; }
+  if (!beds(s) && now > 24 * 3) { if (show('shelter', 'Tipp: Eine Laubhütte gibt einen Schlafplatz. Unterkunft macht dein Lager für Wanderer attraktiver.', 72)) return; }
+  if (g.attract.total < D.balance.wandererMinAttract && now > 24 * 4) {
+    const parts = g.attract.parts;
+    const low = Object.entries(parts).sort((a, b) => a[1] - b[1])[0];
+    const names = { nahrung: 'mehr Nahrungsvorrat', wasser: 'Wasser in der Nähe oder Vorrat', unterkunft: 'eine Unterkunft', sicherheit: 'mehr Sicherheit (Feuer, Hecke)', feuer: 'ein Feuer mit Holzvorrat' };
+    if (show('attract', `Wanderer kommen ab Attraktivität ${D.balance.wandererMinAttract}. Am meisten fehlt: ${names[low[0]]}.`, 60)) return;
+  }
+  if (s.stage === 'sippe' && members(s).length >= 2 && g.people.every((p) => p.job === 'auto' || p.job === 'frei')) {
+    if (show('jobs', 'Tipp: Gib deinen Leuten feste Aufgaben (Leute-Leiste links), dann arbeiten sie geübter.', 96)) return;
+  }
+}
+
+// ---------- Befehle von der Oberfläche ----------
+export function command(s, c) {
+  const g = s.game;
+  const p = c.pid != null ? g.people.find((q) => q.id === c.pid) : g.people.find((q) => q.player);
+  switch (c.type) {
+    case 'setJob': {
+      if (!p || p.status !== 'member') return;
+      p.job = c.job; p.pref = null; p.after = null;
+      if (p.task && !['sleep', 'warm', 'drink'].includes(p.task.k) || p.task?.k === 'idle') { p.task = null; p.path = null; }
+      p.act = D.jobs[c.job].name;
+      break;
+    }
+    case 'order': {
+      if (!p || p.status !== 'member') return;
+      p.job = c.job;
+      p.after = null;
+      p.pref = { x: c.x, y: c.y };
+      if (c.job === 'bauen' && c.site) p.pref.site = c.site;
+      if (p.task?.k === 'sleep' && p.task.forced) return;
+      if (p.task?.k === 'sleep' && isNight(s.time.hour)) { pushEvent('toast', `${p.player ? 'Du machst' : p.name + ' macht'} das morgen früh.`); return; }
+      p.task = null; p.path = null;
+      if (c.aid && c.job === 'jagen') {
+        const a = g.animals.find((x) => x.id === c.aid);
+        if (a) { p.task = { k: 'hunt', aid: a.id, job: 'jagen', since: absHours(s.time), tries: 0 }; p.path = pathTo(s, p, a.x, a.y); p.act = `Jagt ${D.animals[a.kind].name}`; return; }
+      }
+      if (p.carry && p.carry.amt > 0 && JOB_RES[c.job] !== p.carry.res) { startDeliver(s, p); return; }
+      startJob(s, p, c.job);
+      break;
+    }
+    case 'goto': {
+      if (!p || p.status !== 'member') return;
+      p.task = { k: 'idle', until: absHours(s.time) + 3 };
+      p.path = finder(s).find(Math.round(p.x), Math.round(p.y), c.x, c.y) ?? [];
+      p.job = p.job === 'auto' ? 'auto' : 'frei';
+      p.act = 'Geht dorthin';
+      break;
+    }
+    case 'build': {
+      const def = D.buildings[c.btype];
+      const err = canPlace(s, c.btype, c.x, c.y);
+      if (err) { pushEvent('toast', err); return; }
+      for (const [k, v] of Object.entries(def.cost)) g.stock[k] -= v;
+      const i = c.y * s.world.w + c.x;
+      if (s.world.feature[i]) setFeature(s, i, 0);
+      const b = { id: g.nextId++, type: c.btype, x: c.x, y: c.y, done: false, progress: 0 };
+      g.buildings.push(b);
+      dirtyBuildings = true;
+      // Wenn niemand baut: du selbst (bzw. eine freie Person) übernimmst
+      const builders = members(s).filter((q) => q.job === 'bauen' || q.job === 'auto');
+      if (!builders.length) {
+        const me = g.people.find((q) => q.player && q.status === 'member');
+        if (me) { me.after = me.job; me.job = 'bauen'; if (!me.task || me.task.k === 'idle') { me.task = null; me.path = null; } }
+      }
+      pushEvent('toast', `Baustelle: ${def.name}`);
+      break;
+    }
+    case 'cancelBuild': {
+      const b = g.buildings.find((x) => x.id === c.id);
+      if (!b || b.type === 'lagerplatz') return;
+      const def = D.buildings[b.type];
+      const refund = b.done ? 0.5 : 1;
+      for (const [k, v] of Object.entries(def.cost)) g.stock[k] += Math.floor(v * refund);
+      g.buildings = g.buildings.filter((x) => x !== b);
+      dirtyBuildings = true;
+      updateAttract(s);
+      pushEvent('toast', b.done ? `${def.name} abgerissen (halbes Material zurück).` : `Baustelle ${def.name} aufgegeben (Material zurück).`);
+      break;
+    }
+  }
+}
+
+export function canPlace(s, type, x, y) {
+  const g = s.game;
+  const def = D.buildings[type];
+  if (!def || def.buildable === false) return 'Unbekanntes Gebäude.';
+  for (const [k, v] of Object.entries(def.cost)) if ((g.stock[k] ?? 0) < v) return `Zu wenig ${D.resources[k].name}.`;
+  if (def.max && g.buildings.filter((b) => b.type === type).length >= def.max) return `Mehr als ${def.max}× ${def.name} braucht es auf dieser Stufe nicht.`;
+  return placeError(s, x, y);
+}
+
+export function placeError(s, x, y) {
+  const g = s.game;
+  if (!inMap(s, x, y)) return 'Außerhalb der Karte.';
+  const i = y * s.world.w + x;
+  const b = biomeAt(s, i);
+  if (isWaterB(b)) return 'Nicht im Wasser.';
+  if (b === B.SNOW || b === B.MOUNTAIN) return 'Zu steil und felsig.';
+  if (s.world.feature[i] === F.ROCK) return 'Hier liegt ein Felsen.';
+  if (g.buildings.some((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1)) return 'Zu nah an einem anderen Gebäude.';
+  if (Math.hypot(x - g.camp.x, y - g.camp.y) > 10) return 'Zu weit vom Lager (max. 10 Felder).';
+  return null;
+}
+
+// ---------- Daten für die Oberfläche ----------
+export function snapshot(s) {
+  const g = s.game;
+  const ents = [];
+  for (const p of g.people) {
+    const t = p.task;
+    const inside = t && ((t.k === 'sleep' && t.asleep && t.bed) || (t.k === 'warm' && t.hut && !(p.path && p.path.length))) ? 1 : 0;
+    ents.push({ id: p.id, k: 'p', x: +p.x.toFixed(3), y: +p.y.toFixed(3), a: p.anim, d: p.dir, c: p.carry?.amt > 0.5 ? p.carry.res : null, pl: p.player, st: p.status, lk: p.look, i: inside });
+  }
+  for (const a of g.animals) ents.push({ id: a.id, k: a.kind, x: +a.x.toFixed(3), y: +a.y.toFixed(3), a: a.anim, d: a.dir });
+  return ents;
+}
+
+export function buildingsList(s) {
+  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning }));
+}
+
+export function info(s) {
+  const g = s.game;
+  const ms = members(s);
+  const me = g.people.find((p) => p.player);
+  return {
+    stock: Object.fromEntries(Object.entries(g.stock).map(([k, v]) => [k, Math.floor(v + 1e-6)])),
+    cap: capacity(s),
+    attract: g.attract,
+    minAttract: D.balance.wandererMinAttract,
+    weather: g.weather.kind,
+    temp: Math.round(temperature(s, me?.x ?? g.camp.x, me?.y ?? g.camp.y)),
+    night: isNight(s.time.hour),
+    foodDays: Math.round(foodDays(s) * 10) / 10,
+    beds: beds(s),
+    stammDays: g.stammDays,
+    people: g.people.filter((p) => p.status !== 'gone').map((p) => ({
+      id: p.id, name: p.name, player: p.player, status: p.status, job: p.job, act: p.act,
+      needs: Object.fromEntries(Object.entries(p.needs).map(([k, v]) => [k, Math.round(v)])),
+      health: Math.round(p.health), mood: p.mood, age: p.age, skill: p.skill,
+      carry: p.carry && p.carry.amt >= 0.5 ? { res: p.carry.res, amt: Math.floor(p.carry.amt) } : null,
+      x: p.x, y: p.y,
+    })),
+    members: ms.length,
+    camp: g.camp,
+    stammNeed: D.balance.stammPeople,
+    stammDaysNeed: D.balance.stammDays,
+  };
+}
+
+/** Was kann man auf diesem Feld tun? (für die Aktionsknöpfe) */
+export function tileActions(s, x, y) {
+  if (!inMap(s, x, y)) return [];
+  const i = y * s.world.w + x;
+  const out = [];
+  const add = (job, label, amount) => out.push({ job, label, amount });
+  const se = seasonIdx(s.time);
+  const food = available(s, i, 'nahrung');
+  if (food >= 1) add('sammeln', se === 3 ? 'Sammeln (Winter: wenig)' : s.world.feature[i] === F.BUSH ? 'Beeren sammeln' : 'Nüsse/Früchte sammeln', Math.floor(food));
+  if (available(s, i, 'holz') >= 1) add('holz', s.world.feature[i] === F.BUSH ? 'Zweige schneiden' : 'Baum fällen', Math.floor(available(s, i, 'holz')));
+  if (available(s, i, 'stein') >= 1) add('stein', 'Steine sammeln', capOf(s, i, 'stein') >= 999 ? null : Math.floor(available(s, i, 'stein')));
+  if (available(s, i, 'fasern') >= 1) add('fasern', s.world.feature[i] === F.REED ? 'Schilf schneiden' : 'Gras/Fasern sammeln', Math.floor(available(s, i, 'fasern')));
+  if (capOf(s, i, 'wasser') > 0) add('wasser', 'Wasser holen', null);
+  if (capOf(s, i, 'fischen') > 0) add('fischen', 'Fischen', null);
+  const near = s.game.animals.filter((a) => Math.hypot(a.x - x, a.y - y) < 2.5);
+  if (near.length) add('jagen', `${D.animals[near[0].kind].name} jagen`, null);
+  return out.map((o) => ({ ...o, aid: o.job === 'jagen' ? near[0].id : undefined }));
+}

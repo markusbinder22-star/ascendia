@@ -17,6 +17,11 @@
     <div class="stat" title="Aktuelle Stufe deiner Zivilisation"><span class="lbl">Stufe</span><span id="ui-stage">–</span></div>
     <div class="stat"><span class="lbl">Jahr</span><span id="ui-year">1</span></div>
     <div class="stat"><span class="lbl">Jahreszeit</span><span id="ui-season">Frühling</span></div>
+    <div class="stat" id="ui-clock-wrap"><span class="lbl">Zeit</span><span id="ui-clock">08:00</span></div>
+    <div class="stat" title="Wetter und Temperatur bei deiner Figur"><span class="lbl">Wetter</span><span id="ui-weather">☀️</span></div>
+    <button id="btn-attract" class="attract" title="Attraktivität deines Lagers: Ab einem Schwellenwert kommen Wanderer.">
+      <span class="lbl">Attraktivität</span><span class="attract-row"><span id="ui-attract">0</span><span class="mini-bar"><i id="ui-attract-bar"></i><b id="ui-attract-min"></b></span></span>
+    </button>
     <div class="speed" role="group" aria-label="Spielgeschwindigkeit">
       <button data-speed="0" class="on" title="Pause (Leertaste)">❚❚</button>
       <button data-speed="1" title="Normal (1)">▶</button>
@@ -29,16 +34,55 @@
     <button id="btn-menu" title="Hauptmenü">Menü</button>
   </header>
 
-  <!-- Kachel-Info -->
+  <!-- Kachel-Info / Auswahl -->
   <aside id="tileinfo" hidden></aside>
+
+  <!-- Leute -->
+  <aside id="people" hidden>
+    <div class="people-head"><span>Deine Leute</span><span id="ui-people-count" class="hint"></span></div>
+    <div id="people-list"></div>
+    <div id="stage-progress" class="hint"></div>
+  </aside>
+
+  <!-- Attraktivität (aufklappbar) -->
+  <div id="attract-pop" class="pop" hidden></div>
+
+  <!-- Vorrat + Bauen -->
+  <div id="bottombar" hidden>
+    <div id="stock"></div>
+    <button id="btn-build" class="primary" title="Bauen (B)">🔨 Bauen</button>
+  </div>
+
+  <!-- Baumenü -->
+  <div id="buildmenu" class="pop" hidden>
+    <div class="panel-head"><h2>Bauen</h2><button class="close" id="btn-build-close" aria-label="Schließen">✕</button></div>
+    <div id="build-list"></div>
+    <p class="hint">Gebäude auswählen, dann einen Platz nahe dem Lager anklicken. Rechtsklick oder Esc bricht ab.</p>
+  </div>
+  <div id="build-hint" hidden></div>
+
+  <!-- Tipps und Ereignisse -->
+  <div id="tipbox" hidden><span class="tip-icon">💡</span><span id="tip-text"></span><button id="tip-close" aria-label="Tipp schließen">✕</button></div>
+  <ul id="eventlog" hidden></ul>
+
+  <!-- Stufenaufstieg -->
+  <div id="stagebox" class="modal" hidden>
+    <div class="panel stage-panel">
+      <div class="stage-icon">✦</div>
+      <h2 id="stage-title">Neue Stufe</h2>
+      <p id="stage-text"></p>
+      <button id="stage-ok" class="primary">Weiter</button>
+    </div>
+  </div>
 
   <!-- Minimap -->
   <div id="minimap-wrap" hidden>
     <canvas id="minimap"></canvas>
     <div id="minimap-view"></div>
+    <div id="minimap-camp" title="Dein Lager"></div>
   </div>
 
-  <div id="help" hidden>Ziehen: Karte bewegen · Mausrad: Zoom · WASD/Pfeile · Klick: Feld ansehen · Leertaste: Pause</div>
+  <div id="help" hidden>Klick: Feld oder Person · Rechtsklick: Tätigkeit · B: Bauen · Ziehen/WASD: Karte · Mausrad: Zoom · Leertaste: Pause</div>
 
   <!-- Hauptmenü / Neue Welt -->
   <div id="menu" class="modal" hidden>
@@ -73,7 +117,7 @@
         <button id="btn-menu-saves">Spielstand laden</button>
         <button id="btn-import">Datei importieren</button>
       </div>
-      <p class="foot">Phase 0 · Fundament · <span id="ui-version"></span></p>
+      <p class="foot">Phase 1 · Vom Einzelnen zum Stamm · <span id="ui-version"></span></p>
     </div>
   </div>
 

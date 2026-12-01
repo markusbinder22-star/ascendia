@@ -2,8 +2,8 @@
 // Der gesamte Spielstand ist ein JSON-Objekt. Kachel-Ebenen werden als Base64 gespeichert.
 
 export const SAVE_FORMAT = 'ascendia-save';
-export const SAVE_VERSION = 2;
-export const GAME_VERSION = '0.3.1';
+export const SAVE_VERSION = 3;
+export const GAME_VERSION = '0.4.0';
 
 export const DAYS_PER_YEAR = 120; // 4 Jahreszeiten à 30 Tage
 export const SEASONS = ['Frühling', 'Sommer', 'Herbst', 'Winter'];
@@ -34,8 +34,9 @@ export function createState(world, settings) {
     seedText: world.seedText,
     sizeKey: settings.sizeKey,
     stage: 'einzelperson',
-    time: { year: 1, day: 0 },
+    time: { year: 1, day: 0, hour: 8 },
     world,
+    game: null, // wird von game.js (setupGame) angelegt
   };
 }
 
@@ -71,6 +72,7 @@ export function serialize(state, ui) {
       stage: state.stage,
       time: { ...state.time },
       world,
+      game: state.game ?? null,
     },
     ui: ui ?? {},
   };
@@ -92,7 +94,7 @@ export function deserialize(save) {
     if (world[k].length !== wd.w * wd.h) throw new Error(`Kartenebene "${k}" ist beschädigt.`);
   }
   return {
-    state: { seedText: s.seedText, sizeKey: s.sizeKey, stage: s.stage, time: { ...s.time }, world },
+    state: { seedText: s.seedText, sizeKey: s.sizeKey, stage: s.stage, time: { hour: 8, ...s.time }, world, game: s.game ?? null },
     ui: save.ui ?? {},
   };
 }
@@ -111,6 +113,14 @@ const MIGRATIONS = {
     }
     layers.height = u8ToB64(fine);
     save.version = 2;
+    return save;
+  },
+  // 2 -> 3: Phase 1 (Figuren, Gebäude, Vorrat). Alte Welten bekommen beim Laden
+  // eine Startfigur und einen Lagerplatz am Startpunkt; die Tageszeit beginnt morgens.
+  2: (save) => {
+    save.state.time.hour = 8;
+    save.state.game = null;
+    save.version = 3;
     return save;
   },
 };
