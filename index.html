@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ascendia</title>
+  <meta name="description" content="Ascendia – vom Einzelnen zur Superintelligenz. Ein Zivilisations-Strategiespiel im Browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 30 11 16 19 2 11Z' fill='%237fae4e'/%3E%3Cpath d='M2 11 16 19v10L2 21Z' fill='%235b3d24'/%3E%3Cpath d='M30 11 16 19v10l14-8Z' fill='%237b5a3a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="game"></div>
+
+  <!-- Obere Leiste -->
+  <header id="topbar" hidden>
+    <div class="brand">Ascendia</div>
+    <div class="stat" title="Aktuelle Stufe deiner Zivilisation"><span class="lbl">Stufe</span><span id="ui-stage">–</span></div>
+    <div class="stat"><span class="lbl">Jahr</span><span id="ui-year">1</span></div>
+    <div class="stat"><span class="lbl">Jahreszeit</span><span id="ui-season">Frühling</span></div>
+    <div class="speed" role="group" aria-label="Spielgeschwindigkeit">
+      <button data-speed="0" class="on" title="Pause (Leertaste)">❚❚</button>
+      <button data-speed="1" title="Normal (1)">▶</button>
+      <button data-speed="3" title="Schnell (2)">▶▶</button>
+      <button data-speed="10" title="Sehr schnell (3)">▶▶▶</button>
+    </div>
+    <div class="spacer"></div>
+    <button id="btn-quicksave" title="Schnellspeichern (F5)">Speichern</button>
+    <button id="btn-saves" title="Speicherstände (F9)">Spielstände</button>
+    <button id="btn-menu" title="Hauptmenü">Menü</button>
+  </header>
+
+  <!-- Kachel-Info -->
+  <aside id="tileinfo" hidden></aside>
+
+  <!-- Minimap -->
+  <div id="minimap-wrap" hidden>
+    <canvas id="minimap"></canvas>
+    <div id="minimap-view"></div>
+  </div>
+
+  <div id="help" hidden>Ziehen: Karte bewegen · Mausrad: Zoom · WASD/Pfeile · Klick: Feld ansehen · Leertaste: Pause</div>
+
+  <!-- Hauptmenü / Neue Welt -->
+  <div id="menu" class="modal" hidden>
+    <div class="panel menu-panel">
+      <h1>Ascendia</h1>
+      <p class="sub">Vom Einzelnen zur Superintelligenz</p>
+      <div class="menu-buttons">
+        <button id="btn-continue" class="primary" hidden>Weiterspielen</button>
+        <button id="btn-resume" hidden>Zurück zum Spiel</button>
+      </div>
+      <fieldset>
+        <legend>Neue Welt</legend>
+        <label>Welt-Seed <span class="hint">gleicher Seed = gleiche Welt</span>
+          <div class="row"><input id="in-seed" type="text" maxlength="40" spellcheck="false"><button id="btn-dice" title="Zufälliger Seed">🎲</button></div>
+        </label>
+        <label>Kartengröße
+          <select id="in-size">
+            <option value="klein">Klein (96 × 96)</option>
+            <option value="mittel" selected>Mittel (128 × 128)</option>
+            <option value="gross">Groß (192 × 192)</option>
+          </select>
+        </label>
+        <button id="btn-new" class="primary">Welt erschaffen</button>
+      </fieldset>
+      <div class="menu-buttons">
+        <button id="btn-menu-saves">Spielstand laden</button>
+        <button id="btn-import">Datei importieren</button>
+      </div>
+      <p class="foot">Phase 0 · Fundament · <span id="ui-version"></span></p>
+    </div>
+  </div>
+
+  <!-- Spielstände -->
+  <div id="saves" class="modal" hidden>
+    <div class="panel saves-panel">
+      <div class="panel-head">
+        <h2>Spielstände</h2>
+        <button class="close" data-close="saves" aria-label="Schließen">✕</button>
+      </div>
+      <div class="new-save" id="new-save-row">
+        <input id="in-savename" type="text" maxlength="60" placeholder="Name, z. B. „Vor dem ersten Winter“">
+        <button id="btn-save-new" class="primary">Neu speichern</button>
+      </div>
+      <div class="export-hint" id="export-hint"></div>
+      <div class="tabs" role="tablist">
+        <button data-tab="manual" class="on">Eigene</button>
+        <button data-tab="auto">Autosaves</button>
+        <button data-tab="milestone">Meilensteine</button>
+      </div>
+      <ul id="save-list"></ul>
+      <div class="saves-foot">
+        <label class="chk"><input type="checkbox" id="in-gzip" checked> Export komprimiert (.json.gz)</label>
+        <button id="btn-import2">Datei importieren</button>
+        <button id="btn-export-current">Aktuellen Stand exportieren</button>
+      </div>
+      <p class="storage" id="storage-info"></p>
+    </div>
+  </div>
+
+  <input type="file" id="file-import" accept=".json,.gz,application/json,application/gzip" hidden>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="loading" class="modal"><div class="panel"><p id="loading-text">Lade Ascendia …</p></div></div>
+  <div id="fatal" class="modal" hidden><div class="panel"><h2>Problem</h2><p id="fatal-text"></p></div></div>
+
+  <script src="vendor/pixi.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

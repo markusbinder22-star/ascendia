@@ -1,0 +1,33 @@
+{
+  "_info": "Biome der Weltkarte. id muss zur Reihenfolge in js/worldgen.js passen. Farben, Namen, Fruchtbarkeit und Ressourcen kannst du hier ändern, ohne Code anzufassen.",
+  "biomes": [
+    { "id": 0,  "key": "deep_ocean", "name": "Tiefsee",        "color": "#1d4e7a", "water": true,  "fertility": 0,   "moveCost": 99, "resources": ["Fisch (Hochsee)"] },
+    { "id": 1,  "key": "ocean",      "name": "Küstengewässer", "color": "#2f73a3", "water": true,  "fertility": 0,   "moveCost": 99, "resources": ["Fisch", "Muscheln"] },
+    { "id": 2,  "key": "lake",       "name": "See",            "color": "#3a86b5", "water": true,  "fertility": 0,   "moveCost": 99, "resources": ["Süßwasser", "Fisch"] },
+    { "id": 3,  "key": "river",      "name": "Fluss",          "color": "#4a95c4", "water": true,  "fertility": 0,   "moveCost": 4,  "resources": ["Süßwasser", "Fisch", "Lehm"] },
+    { "id": 4,  "key": "beach",      "name": "Strand",         "color": "#d9c98f", "water": false, "fertility": 0.1, "moveCost": 1.2, "resources": ["Sand", "Muscheln"] },
+    { "id": 5,  "key": "grassland",  "name": "Grasland",       "color": "#7fae4e", "water": false, "fertility": 0.8, "moveCost": 1,  "resources": ["Wildkräuter", "Wild"] },
+    { "id": 6,  "key": "steppe",     "name": "Steppe",         "color": "#a9ad5e", "water": false, "fertility": 0.45, "moveCost": 1, "resources": ["Gras", "Wild"] },
+    { "id": 7,  "key": "forest",     "name": "Laubwald",       "color": "#4f8a3a", "water": false, "fertility": 0.6, "moveCost": 1.6, "resources": ["Holz", "Beeren", "Wild", "Pilze"] },
+    { "id": 8,  "key": "taiga",      "name": "Nadelwald",      "color": "#476f47", "water": false, "fertility": 0.35, "moveCost": 1.6, "resources": ["Holz", "Harz", "Wild"] },
+    { "id": 9,  "key": "swamp",      "name": "Sumpf",          "color": "#5d7a4c", "water": false, "fertility": 0.3, "moveCost": 2.5, "resources": ["Schilf", "Torf", "Heilkräuter"] },
+    { "id": 10, "key": "desert",     "name": "Wüste",          "color": "#e0c47e", "water": false, "fertility": 0.02, "moveCost": 1.5, "resources": ["Sand", "Salz"] },
+    { "id": 11, "key": "savanna",    "name": "Savanne",        "color": "#b8a650", "water": false, "fertility": 0.4, "moveCost": 1.1, "resources": ["Gras", "Großwild"] },
+    { "id": 12, "key": "tundra",     "name": "Tundra",         "color": "#94a48a", "water": false, "fertility": 0.1, "moveCost": 1.4, "resources": ["Flechten", "Rentiere"] },
+    { "id": 13, "key": "mountain",   "name": "Gebirge",        "color": "#8c8478", "water": false, "fertility": 0.05, "moveCost": 3, "resources": ["Stein", "Erz", "Kupfer"] },
+    { "id": 14, "key": "snow",       "name": "Gletscher",      "color": "#eef2f5", "water": false, "fertility": 0,   "moveCost": 4,  "resources": ["Eis"] },
+    { "id": 15, "key": "jungle",     "name": "Regenwald",      "color": "#2f7a3c", "water": false, "fertility": 0.5, "moveCost": 2.2, "resources": ["Edelholz", "Früchte", "Heilkräuter"] },
+    { "id": 16, "key": "hills",      "name": "Hügelland",      "color": "#8f9a5a", "water": false, "fertility": 0.5, "moveCost": 1.6, "resources": ["Stein", "Lehm", "Wild"] }
+  ],
+  "features": {
+    "_info": "Objekte auf einer Kachel (nur Optik + Ressource).",
+    "1": "Laubbäume",
+    "2": "Nadelbäume",
+    "3": "Urwaldbäume",
+    "4": "Felsen",
+    "5": "Schilf",
+    "6": "Büsche",
+    "7": "Kakteen",
+    "8": "Schirmakazie"
+  }
+}
