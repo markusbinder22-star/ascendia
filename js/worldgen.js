@@ -12,6 +12,8 @@ export const B = {
 export const F = { NONE: 0, TREE: 1, PINE: 2, JUNGLE: 3, ROCK: 4, REED: 5, BUSH: 6, CACTUS: 7, ACACIA: 8 };
 export const FLAG_RIVER = 1;
 export const MAX_LEVEL = 14;
+/** Feine Höhe -> Meter (für Anzeige). */
+export const heightToMeters = (h) => Math.round((h / 255) * 2400 / 10) * 10;
 
 export const WORLD_SIZES = { klein: 96, mittel: 128, gross: 192 };
 
@@ -68,7 +70,7 @@ export function generateWorld(seedText, size) {
   }
 
   // 5) Höhenstufen (ganzzahlig, für die Iso-Darstellung)
-  const height = new Uint8Array(N);
+  const height = new Uint8Array(N); // grobe Stufen 0..14, nur für Biome & Flüsse
   for (let i = 0; i < N; i++) {
     if (elev[i] < sea) { height[i] = 0; continue; }
     const h = (elev[i] - sea) / (1 - sea); // 0..1
@@ -135,7 +137,10 @@ export function generateWorld(seedText, size) {
   // Startpunkt: fruchtbares Land nahe Süßwasser, möglichst mittig
   const start = findStart(W, H, height, biome, flags);
 
-  return { w: W, h: H, seedText: String(seedText), height, biome, feature, flags, start };
+  // 9) Feine Höhe 0..255 (0 = Meeresspiegel) für weiche Hänge in der Grafik
+  const fine = fineHeights(W, H, elev, sea, height, biome, flags);
+
+  return { w: W, h: H, seedText: String(seedText), height: fine, biome, feature, flags, start };
 }
 
 function carveRivers(W, H, elev, height, biome, flags, rng, sea) {
@@ -198,6 +203,35 @@ function makeLake(W, H, center, height, biome, flags, level) {
       flags[i] |= FLAG_RIVER;
     }
   }
+}
+
+/** Kontinuierliche Höhe: geglättet, Flüsse und Seen leicht eingetieft. */
+function fineHeights(W, H, elev, sea, level, biome, flags) {
+  const N = W * H;
+  const raw = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (level[i] === 0) continue;
+    const h = Math.max(0, (elev[i] - sea) / (1 - sea));
+    raw[i] = Math.pow(h, 1.35) * 250;
+  }
+  // eine Glättung über die Nachbarn (Meer bleibt 0)
+  const out = new Uint8Array(N);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (level[i] === 0) continue;
+      let sum = raw[i] * 2, n = 2;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        sum += raw[ny * W + nx]; n++;
+      }
+      let v = sum / n;
+      if (flags[i] & FLAG_RIVER) v = Math.min(v, raw[i]) - (biome[i] === B.LAKE ? 4 : 6);
+      out[i] = Math.max(1, Math.min(255, Math.round(v + 1)));
+    }
+  }
+  return out;
 }
 
 function findStart(W, H, height, biome, flags) {

@@ -4,7 +4,7 @@ import { IsoRenderer, drawMinimap } from './renderer.js';
 import { serialize, deserialize, seasonOf, stageName, GAME_VERSION, DAYS_PER_YEAR } from './state.js';
 import * as store from './storage.js';
 import { randomSeedText } from './rng.js';
-import { FLAG_RIVER } from './worldgen.js';
+import { FLAG_RIVER, heightToMeters } from './worldgen.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -66,7 +66,7 @@ function onWorkerMessage(e) {
       app.renderer.setWorld(m.world);
       app.mini = drawMinimap($('minimap'), m.world, app.biomes);
       if (app.pendingUi?.camera) app.renderer.setCameraState(app.pendingUi.camera);
-      else { app.renderer.setZoom(1, null, true); app.renderer.centerOn(m.world.start.x, m.world.start.y); }
+      else { app.renderer.setZoom(0.8, null, true); app.renderer.centerOn(m.world.start.x, m.world.start.y); }
       app.pendingUi = null;
       showHud(true);
       closeModals();
@@ -327,7 +327,7 @@ function showTile(t) {
     <h3><span class="swatch" style="background:${b.color}"></span>${b.name}${river}</h3>
     <dl>
       <dt>Feld</dt><dd>${t.x} / ${t.y}</dd>
-      <dt>Höhe</dt><dd>${lvl === 0 ? 'Meeresspiegel' : `ca. ${lvl * 80} m (Stufe ${lvl})`}</dd>
+      <dt>Höhe</dt><dd>${lvl === 0 ? 'Meeresspiegel' : `ca. ${heightToMeters(lvl)} m`}</dd>
       ${feat ? `<dt>Bewuchs</dt><dd>${feat}</dd>` : ''}
       <dt>Ressourcen</dt><dd>${res.join(', ')}</dd>
       <dt>Bewegung</dt><dd>${b.moveCost >= 99 ? 'nur per Boot' : `${b.moveCost}× Aufwand`}</dd>

@@ -2,8 +2,8 @@
 // Der gesamte Spielstand ist ein JSON-Objekt. Kachel-Ebenen werden als Base64 gespeichert.
 
 export const SAVE_FORMAT = 'ascendia-save';
-export const SAVE_VERSION = 1;
-export const GAME_VERSION = '0.1.0';
+export const SAVE_VERSION = 2;
+export const GAME_VERSION = '0.2.0';
 
 export const DAYS_PER_YEAR = 120; // 4 Jahreszeiten à 30 Tage
 export const SEASONS = ['Frühling', 'Sommer', 'Herbst', 'Winter'];
@@ -101,7 +101,18 @@ export function deserialize(save) {
 // Jede Formatänderung bekommt hier eine Funktion von Version n auf n+1.
 // So bleiben alte Spielstände nach Updates spielbar.
 const MIGRATIONS = {
-  // 1: (save) => { save.state.neuesFeld = 0; save.version = 2; return save; },
+  // 1 -> 2: Höhe war in 14 groben Stufen gespeichert, jetzt fein 0..255 (weiche Hänge)
+  1: (save) => {
+    const layers = save.state.world.layers;
+    const old = b64ToU8(layers.height);
+    const fine = new Uint8Array(old.length);
+    for (let i = 0; i < old.length; i++) {
+      fine[i] = old[i] === 0 ? 0 : Math.min(255, 1 + Math.round(Math.pow(old[i] / 14, 1.2) * 250));
+    }
+    layers.height = u8ToB64(fine);
+    save.version = 2;
+    return save;
+  },
 };
 
 export function migrate(save) {
