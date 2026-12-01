@@ -133,7 +133,8 @@ function onWorkerMessage(e) {
       app.meta = m.meta;
       app.renderer.setEntities(m.ents);
       if (m.tiles) app.renderer.applyTileChanges(m.tiles);
-      if (m.fog) { app.renderer.applyFog(m.fog); app.miniDirty = true; }
+      if (m.fog) { app.renderer.applyFog(m.fog); app.miniDirty = true; if (app.provOn) app.provDirty = true; }
+      if (app.provDirty && performance.now() - (app.provAt ?? 0) > 3000) { app.provDirty = false; refreshProvinces(); }
       if (app.miniDirty && performance.now() - (app.miniAt ?? 0) > 1500) { app.miniDirty = false; app.miniAt = performance.now(); app.mini = drawMinimap($('minimap'), app.world, app.biomes); }
       if (m.buildings) { app.buildings = m.buildings; app.renderer.setBuildings(m.buildings); app.renderer._placeGhost(); }
       if (m.info) applyInfo(m.info);
@@ -349,6 +350,7 @@ function bindUi() {
     if (e.key === ' ') { e.preventDefault(); setSpeed(app.speed > 0 ? 0 : app.lastSpeed); }
     if (e.key === 'b' || e.key === 'B') toggleBuildMenu();
     if ((e.key === 'u' || e.key === 'U') && !$('btn-overview').hidden) { if ($('overview').hidden) openOverview(); else $('overview').hidden = true; }
+    if ((e.key === 'p' || e.key === 'P') && app.data.provinces) toggleProvinces();
     if (e.key === '1') setSpeed(1);
     if (e.key === '2') setSpeed(3);
     if (e.key === '3') setSpeed(10);
@@ -432,7 +434,12 @@ function showTile(t) {
   const river = (w.flags[i] & FLAG_RIVER) && !b.water ? ' · am Fluss' : '';
   const bld = app.buildings.find((x) => x.x === t.x && x.y === t.y);
   let bhtml = '';
-  if (bld) {
+  if (bld && bld.nat != null) {
+    const nn = app.info?.nat?.[bld.nat];
+    const def = app.data.buildings[bld.type];
+    bhtml = `<h3><span class="swatch" style="background:${bld.nc}"></span>${nn ? esc(nn.name) : 'Fremdes Dorf'}</h3><p class="sub2">${esc(def?.name ?? '')} eines fremden Volkes.${nn ? ` Beziehung: ${esc(nn.relName)} (${nn.att}).` : ' Ihr hattet noch keinen Kontakt.'}</p>
+      ${nn ? '<div class="actions"><button data-ovn="1">🤝 Nachbarn öffnen</button></div>' : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
+  } else if (bld) {
     const def = app.data.buildings[bld.type];
     const prog = bld.done ? '' : `<dt>Bau</dt><dd><div class="bar"><i style="width:${Math.round((bld.progress / Math.max(1, bld.work)) * 100)}%"></i></div></dd>`;
     const state = bld.type === 'feuerstelle' && bld.done ? (bld.burning ? ' · brennt' : ' · aus') : bld.done ? '' : ' · Baustelle';
@@ -468,7 +475,7 @@ function showTile(t) {
     }
     bhtml = `<h3>${esc(def.name)}${state}</h3><p class="sub2">${esc(def.desc)}</p>${extra}<dl>${prog}</dl>
       ${fest ? `<div class="actions">${fest}</div>` : ''}${up}
-      ${bld.type !== 'lagerplatz' ? `<div class="actions"><button data-cancel="${bld.id}" class="danger">${bld.done ? 'Abreißen (halbes Material zurück)' : 'Baustelle aufgeben'}</button></div>` : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
+      ${bld.type !== 'lagerplatz' && bld.type !== 'aussenposten' ? `<div class="actions"><button data-cancel="${bld.id}" class="danger">${bld.done ? 'Abreißen (halbes Material zurück)' : 'Baustelle aufgeben'}</button></div>` : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
   }
   el.innerHTML = `${bhtml}
     <h3><span class="swatch" style="background:${b.color}"></span>${b.name}${river}</h3>
@@ -478,6 +485,7 @@ function showTile(t) {
       <dt>Bewegung</dt><dd>${b.moveCost >= 99 ? 'nur per Boot' : `${b.moveCost}× Aufwand`}</dd>
     </dl>
     <div class="actions" id="tile-actions"></div>`;
+  el.querySelector('[data-ovn]')?.addEventListener('click', () => openOverview('nachbarn'));
   el.querySelector('[data-cancel]')?.addEventListener('click', (e) => sendCmd({ type: 'cancelBuild', id: +e.currentTarget.dataset.cancel }));
   el.querySelector('[data-fest]')?.addEventListener('click', () => { sendCmd({ type: 'fest' }); setTimeout(() => showTile(t), 300); });
   el.querySelector('[data-exp]')?.addEventListener('click', () => { sendCmd({ type: 'expedition' }); setTimeout(() => showTile(t), 400); });
@@ -531,6 +539,12 @@ function onTileClick(t) {
 
 function onEntityClick(ent) {
   if (ent.kind === 'p') {
+    const fe = app.renderer.ents.get(ent.id)?.d;
+    if (fe?.st === 'foreign') {
+      const nn = app.info?.nat?.[fe.nat];
+      toast(fe.w ? `Krieger ${nn ? 'eines fremden Volkes (' + nn.name + ')' : 'eines fremden Volkes'}!` : nn ? `Ein Mensch vom Volk „${nn.name}“ (${nn.relName}).` : 'Ein Mensch eines fremden Volkes. Ihr kennt sie noch nicht.');
+      return true;
+    }
     const p = app.info?.people.find((q) => q.id === ent.id);
     if (p && p.status === 'member') selectPerson(ent.id, false);
     else if (p) toast(`${p.name}: ${p.status === 'wanderer' ? 'ein Wanderer, schaut sich dein Lager an' : 'zieht weiter'}`);
@@ -601,7 +615,7 @@ function applyInfo(info) {
   renderPeople(false);
   renderAttractChip();
   if (!$('attract-pop').hidden) renderAttract();
-  const village = ['stamm', 'dorf', 'stadt'].includes(app.meta?.stage);
+  const village = ['stamm', 'dorf', 'stadt', 'land'].includes(app.meta?.stage);
   $('btn-sat').hidden = !village;
   $('btn-overview').hidden = !village;
   $('btn-money').hidden = !info.econ;
@@ -714,12 +728,13 @@ function renderPeople(force) {
   else if (st === 'sippe') prog = i.members < i.stammNeed ? `Sippe: ${i.members} von ${i.stammNeed} Menschen für einen Stamm.` : `Stamm in ${Math.max(0, i.stammDaysNeed - i.stammDays)} Tagen, wenn alle gut versorgt bleiben.`;
   else if (i.next) {
     const miss = i.next.filter((r) => !r.ok);
-    prog = `${st === 'stamm' ? 'Zum Dorf' : 'Zur Stadt'}: ${miss.length ? 'noch ' + miss.map((r) => r.label + (r.have ? ` (${r.have})` : '')).join(', ') : 'fast geschafft'} · <a href="#" id="lnk-next">Details</a>`;
-  } else if (st === 'stadt') prog = 'Stadt erreicht! Phase 4 (Nachbarn, Handel, Diplomatie) folgt.';
+    prog = `${{ stamm: 'Zum Dorf', dorf: 'Zur Stadt', stadt: 'Zum Land' }[st] ?? 'Weiter'}: ${miss.length ? 'noch ' + miss.map((r) => r.label + (r.have ? ` (${r.have})` : '')).join(', ') : 'fast geschafft'} · <a href="#" id="lnk-next">Details</a>`;
+  } else if (st === 'land') prog = `Land erreicht!${i.war?.length ? ` ⚔ Krieg mit ${i.war.join(', ')}` : ''} · <a href="#" id="lnk-land">Provinzen & Gesetze</a>`;
   else if (st === 'dorf') prog = 'Dorf erreicht. Die Stadt folgt im nächsten Update.';
   if ($('stage-progress').innerHTML !== prog) {
     $('stage-progress').innerHTML = prog;
     $('lnk-next')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('ziel'); });
+    $('lnk-land')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('land'); });
   }
 }
 
@@ -753,7 +768,7 @@ function renderAttract() {
     return `<div class="arow"><span>${l}</span><div class="bar"><i class="${v < 7 ? 'low' : v < 13 ? 'mid' : ''}" style="width:${v * 5}%"></i></div><span class="v">${Math.round(v)}/20</span></div>`;
   }).join('');
   $('attract-pop').innerHTML = `<h3>Attraktivität: ${a.total} von 100</h3>${rows}
-    ${['stamm', 'dorf', 'stadt'].includes(app.meta?.stage) ? `<p class="hint">${{ stamm: 'Jetzt kommen ganze Familien.', dorf: 'Jetzt kommen Handwerker, wenn es Werkstätten gibt.', stadt: 'Jetzt kommen Händler und Gelehrte.' }[app.meta.stage]}</p>` : ''}
+    ${['stamm', 'dorf', 'stadt', 'land'].includes(app.meta?.stage) ? `<p class="hint">${{ stamm: 'Jetzt kommen ganze Familien.', dorf: 'Jetzt kommen Handwerker, wenn es Werkstätten gibt.', stadt: 'Jetzt kommen Händler und Gelehrte.', land: 'Jetzt kommen Familien, Händler und Handwerker.' }[app.meta.stage]}</p>` : ''}
     <p class="hint">Ab ${app.info.minAttract} kommen Wanderer vorbei. Sie bleiben nur, wenn genug Nahrung für alle für 3 Tage da ist${'.'}</p>`;
 }
 
@@ -783,7 +798,7 @@ function renderBuildMenu() {
   const B = app.data.buildings, R = app.data.resources;
   const stock = app.info?.stock ?? {};
   const gl = gameLike();
-  const village = ['stamm', 'dorf', 'stadt'].includes(gl.stage);
+  const village = ['stamm', 'dorf', 'stadt', 'land'].includes(gl.stage);
   let types = Object.keys(B).filter((k) => B[k].buildable !== false && !k.includes(':'));
   // Gebäude späterer Stufen erst zeigen, wenn die Stufe davor erreicht ist
   types = types.filter((k) => (!B[k].stage && !B[k].req) || village);
@@ -859,6 +874,9 @@ function openOverview(tab) {
   const hasEcon = !!app.data.economy;
   document.querySelector('.ov-tabs [data-ov=wirtschaft]').hidden = !hasEcon;
   document.querySelector('.ov-tabs [data-ov=gesellschaft]').hidden = !hasEcon;
+  const si = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land'].indexOf(app.meta?.stage);
+  document.querySelector('.ov-tabs [data-ov=nachbarn]').hidden = !app.data.nations || (si < 3 && !app.info?.nat?.some(Boolean));
+  document.querySelector('.ov-tabs [data-ov=land]').hidden = !app.data.provinces || si < 4;
   $('overview').hidden = false;
   $('sat-pop').hidden = true; $('attract-pop').hidden = true;
   renderOverview();
@@ -870,13 +888,14 @@ async function renderOverview() {
   const body = $('ov-body');
   let html = '';
   if (ovTab === 'ziel') {
-    const nextName = { stamm: 'Dorf', dorf: 'Stadt' }[d.stage];
+    const nextName = { stamm: 'Dorf', dorf: 'Stadt', stadt: 'Land' }[d.stage];
     if (d.next) {
       html += `<p>Nächste Stufe: <b>${nextName}</b>. Das braucht ihr:</p><ul class="reqs">${d.next.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span>${esc(r.label)}${r.have ? ` <span class="hint">(jetzt ${esc(r.have)})</span>` : ''}</li>`).join('')}</ul>`;
       html += d.stage === 'stamm'
         ? '<p class="hint">Tipp: Viel Nahrung sammeln führt zur Entdeckung des Ackerbaus. Dann Felder im Frühling anlegen und Leuten „Feldarbeit“ geben. Ernte ist nach gut einem Monat. Einen Versammlungsplatz bauen.</p>'
-        : '<p class="hint">Tipp: Eine Schreibstube bauen und Leute auf „Schreiben & Forschen“ setzen. Mit Wissen Schrift und Münzgeld erforschen, dann Marktplatz und Schule bauen.</p>';
-    } else html += `<p>${d.stage === 'stadt' ? 'Ihr seid eine Stadt. Die nächste Phase (Nachbarvölker, Handel und Diplomatie) kommt mit dem nächsten Update.' : 'Ab dem Stamm siehst du hier, was für die nächste Stufe fehlt.'}</p>`;
+        : d.stage === 'dorf' ? '<p class="hint">Tipp: Eine Schreibstube bauen und Leute auf „Schreiben & Forschen“ setzen. Mit Wissen Schrift und Münzgeld erforschen, dann Marktplatz und Schule bauen.</p>'
+        : '<p class="hint">Tipp: Verwaltung erforschen und ein Rathaus bauen. Einen Verbündeten gewinnt ihr über Diplomatie (Gesandtenhaus, Handelsabkommen, dann Bündnis) oder einen Vasallen durch einen Sieg mit euren Kriegern (Kaserne). Überblick → Nachbarn.</p>';
+    } else html += `<p>${d.stage === 'land' ? 'Ihr seid ein Land. Die nächste Phase (Imperium & Industrie) kommt mit einem späteren Update. Baut euer Land aus: Provinzen, Gesetze, Haushalt.' : 'Ab dem Stamm siehst du hier, was für die nächste Stufe fehlt.'}</p>`;
     html += `<div class="kpis"><div class="kpi"><b>${app.info.members}</b><span>Menschen</span></div><div class="kpi"><b>${app.info.sat?.total ?? '–'}</b><span>Zufriedenheit</span></div><div class="kpi"><b>${app.info.foodDays}</b><span>Tage Nahrung</span></div><div class="kpi"><b>${d.harvests}</b><span>Ernten</span></div><div class="kpi"><b>${d.stats?.joined ?? 0}</b><span>zugezogen</span></div><div class="kpi"><b>${d.stats?.died ?? 0}</b><span>gestorben</span></div></div>`;
   } else if (ovTab === 'wissen') {
     html += '<h3>Entdeckungen <span class="hint">(durch Tun: wer oft etwas macht, entdeckt Neues)</span></h3><div class="ov-grid">';
@@ -890,9 +909,9 @@ async function renderOverview() {
         <div>${esc(t.desc)}</div><div class="un">Neu: ${esc(t.unlocks)}</div>
         ${t.done ? '' : `<div class="bar"><i style="width:${Math.round(t.prog / t.cost * 100)}%"></i></div>`}
         ${!t.avail ? `<div class="hint">Braucht: ${esc(t.needs.join(', '))}</div>` : ''}
-        ${!t.done && t.avail && !t.cur && ['dorf', 'stadt'].includes(d.stage) ? `<button data-research="${t.key}">Erforschen</button>` : t.cur ? '<div class="hint">▶ wird erforscht</div>' : ''}</div>`).join('');
+        ${!t.done && t.avail && !t.cur && ['dorf', 'stadt', 'land'].includes(d.stage) ? `<button data-research="${t.key}">Erforschen</button>` : t.cur ? '<div class="hint">▶ wird erforscht</div>' : ''}</div>`).join('');
       html += '</div>';
-      if (!['dorf', 'stadt'].includes(d.stage)) html += '<p class="hint">Forschung beginnt mit dem Dorf (Schreibstube).</p>';
+      if (!['dorf', 'stadt', 'land'].includes(d.stage)) html += '<p class="hint">Forschung beginnt mit dem Dorf (Schreibstube).</p>';
     }
   } else if (ovTab === 'wirtschaft') {
     const e = d.econ;
@@ -917,7 +936,10 @@ async function renderOverview() {
         <p class="hint">Die Kleidung der Figuren zeigt ihre Schicht.</p>`;
     }
   }
+  else if (ovTab === 'nachbarn') html += nachbarnHtml(d);
+  else if (ovTab === 'land') html += landHtml(d);
   body.innerHTML = html;
+  bindNationUi(body);
   body.querySelectorAll('[data-research]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'research', tech: b.dataset.research }); setTimeout(renderOverview, 200); }; });
   const tax = $('in-tax');
   if (tax) {
@@ -950,6 +972,15 @@ function onGameEvent(ev) {
     case 'attack': logEvent(ev.text, 'bad'); toast(ev.text, true); break;
     case 'repelled': logEvent(ev.text, 'good'); toast(ev.text); break;
     case 'death': logEvent(ev.text, 'bad'); toast(ev.text, true); break;
+    case 'contact': case 'war': case 'victory': case 'defeat': case 'peace': {
+      logEvent(ev.text, ev.k === 'war' || ev.k === 'defeat' ? 'bad' : 'good');
+      $('stage-title').textContent = { contact: 'Neue Nachbarn', war: 'Krieg!', victory: 'Sieg', defeat: 'Niederlage', peace: 'Vertrag' }[ev.k];
+      $('stage-text').textContent = ev.text;
+      $('stagebox').hidden = false;
+      if (ev.k !== 'peace') setSpeed(0);
+      if (app.provOn) refreshProvinces();
+      break;
+    }
     case 'discovery': {
       logEvent(ev.text, 'good');
       $('stage-title').textContent = ev.tech && app.data.research?.[ev.tech] ? 'Forschung abgeschlossen' : 'Entdeckung';
@@ -959,10 +990,10 @@ function onGameEvent(ev) {
       if (!$('buildmenu').hidden) renderBuildMenu();
       break;
     }
-    case 'built': logEvent(ev.text, 'good'); toast(ev.text); if (app.selTile) showTile(app.selTile); break;
+    case 'built': logEvent(ev.text, 'good'); toast(ev.text); if (app.selTile) showTile(app.selTile); if (app.provOn) refreshProvinces(); break;
     case 'stage': {
       logEvent(ev.text, 'good');
-      $('stage-title').textContent = { stamm: 'Ein Stamm ist entstanden', dorf: 'Ein Dorf ist entstanden', stadt: 'Eine Stadt ist entstanden', sippe: 'Eine Sippe entsteht' }[ev.stage] ?? 'Neue Stufe';
+      $('stage-title').textContent = { stamm: 'Ein Stamm ist entstanden', dorf: 'Ein Dorf ist entstanden', stadt: 'Eine Stadt ist entstanden', sippe: 'Eine Sippe entsteht', land: 'Ein Land ist entstanden' }[ev.stage] ?? 'Neue Stufe';
       $('stage-text').textContent = ev.text;
       $('stagebox').hidden = false;
       setSpeed(0);
@@ -1168,3 +1199,107 @@ function esc(s) {
 
 // Für Tests in der Browser-Konsole
 window.ascendia = app;
+
+// ---------- Nachbarn (Phase 4) ----------
+const REL_CLS = { peace: 'neutral', pact: 'good', ally: 'good', war: 'bad', vassal: 'good', annexed: 'good' };
+function resList(list) { return list.map((k) => `${resIcon(k)} ${esc(app.data.resources[k]?.name ?? k)}`).join(', '); }
+function amt(k, n) { return k === 'taler' ? `${n} 🪙` : `${n} ${resIcon(k)}`; }
+function nachbarnHtml(d) {
+  const N = d.nations;
+  let html = '';
+  if (!N) return '<p>Nachbarvölker gibt es in dieser Version noch nicht.</p>';
+  if (N.raids.length) html += `<p class="warnline">⚔ Krieger ${esc(N.raids.join(', '))} sind auf dem Weg zu euch!</p>`;
+  if (!N.list.length) {
+    html += `<p>Ihr kennt noch keine anderen Völker. Irgendwo auf der Karte leben ${N.unknown} Völker in eigenen Dörfern.</p><p class="hint">So findet ihr sie: jemanden auf die Arbeit <b>Erkunden</b> stellen, ab der Stadt ein Schiff vom Hafen losschicken. Ab dem Dorf kommen ihre Boten auch von selbst zu euch.</p>`;
+  } else {
+    if (N.unknown) html += `<p class="hint">${N.unknown} weitere${N.unknown === 1 ? 's Volk ist' : ' Völker sind'} noch unbekannt.</p>`;
+    html += N.list.map((n) => nationCard(n, N, d)).join('');
+  }
+  const A = N.army;
+  html += `<h3 style="margin-top:14px">Heer und Verteidigung</h3>
+    <div class="kpis"><div class="kpi"><b>${A.n} / ${A.slots}</b><span>Krieger (Kasernenplätze)</span></div><div class="kpi"><b>${A.power}</b><span>Kampfkraft${A.horse ? ' (mit Pferden)' : ''}</span></div><div class="kpi"><b>${A.defense}</b><span>Verteidigung am Lager</span></div><div class="kpi"><b>${A.allies}</b><span>Hilfe von Verbündeten</span></div><div class="kpi"><b>${(A.wage * A.n).toFixed(1)}</b><span>Sold pro Tag (Taler)</span></div></div>
+    <div class="actions"><button data-recruit="1"${A.slots && A.n < A.slots ? '' : ' disabled'}>＋ Krieger anwerben</button><button data-recruit="-1"${A.n ? '' : ' disabled'}>− Krieger entlassen</button>${A.campaign ? `<span class="hint">⚔ Feldzug gegen ${esc(A.campaign)} läuft</span>` : ''}</div>
+    <p class="hint">Krieger brauchen eine <b>Kaserne</b> (Forschung Bronzeguss, 8 Plätze je Kaserne). Sie üben am Lager, verteidigen es und bekommen Sold aus der Staatskasse. Verteidigung = Feuer + Mauern + Wachen + Krieger + viele Leute. Pferdezucht gibt +40 % Kampfkraft.</p>`;
+  return html;
+}
+function nationCard(n, N, d) {
+  const relC = REL_CLS[n.rel] ?? 'neutral';
+  const can = N.canDiplo;
+  const btn = (act, label, ok, title) => `<button data-nat="${n.i}" data-act="${act}"${ok ? '' : ' disabled'}${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
+  const acts = [];
+  if (n.rel === 'war') {
+    acts.push(btn('attack', `⚔ Angreifen <span class="hint">(eure ${N.army.power} gegen ca. ${n.def})</span>`, N.army.home > 0 && !N.army.campaign, 'Schickt alle Krieger, die zuhause sind'));
+    acts.push(btn('peace', '🕊 Frieden anbieten', true));
+  } else if (n.rel !== 'annexed') {
+    acts.push(btn('gift', '🎁 Geschenk', n.giftReady, `10 ${n.likes.join(' oder ')}: Beziehung steigt`));
+    if (n.rel === 'peace') acts.push(btn('pact', '📜 Handelsabkommen', can && n.att >= 15, can ? 'ab Beziehung 15' : 'braucht Diplomatie und ein Gesandtenhaus'));
+    if (n.rel === 'pact') acts.push(btn('ally', '🤝 Bündnis', n.att >= 45, 'ab Beziehung 45'));
+    if (n.rel === 'vassal' && d.land?.land) acts.push(btn('annex', '🏛 Eingliedern', d.land.rathaus, 'braucht ein Rathaus'));
+    if (n.rel !== 'vassal') acts.push(btn('war', '⚔ Krieg erklären', true));
+  }
+  acts.push(`<button data-goto="${n.x},${n.y}">📍 Zeigen</button>`);
+  const offers = n.offers.length && n.rel !== 'annexed' ? `<div class="offers"><span class="hint">Handel (noch ${n.trades}× heute):</span>${n.offers.map((o, k) => `<button data-nat="${n.i}" data-act="trade" data-i="${k}"${n.trades > 0 ? '' : ' disabled'}>${amt(o.give, o.gn)} → ${amt(o.get, o.qn)}</button>`).join('')}</div>` : '';
+  return `<div class="nation" style="border-left-color:${n.color}">
+    <h4><span class="dot" style="background:${n.color}"></span>${esc(n.name)} <span class="rel ${relC}">${esc(n.relName)}</span></h4>
+    <div class="hint">${esc(n.pers)} · im ${esc(n.dir)}, ${n.dist} Felder${n.reach ? '' : ' (übers Meer)'} · ${n.pop} Menschen · ${n.army} Krieger · Beziehung ${n.att}</div>
+    <div class="bar att"><i style="width:${Math.round((n.att + 100) / 2)}%;background:${n.att >= 15 ? 'var(--good)' : n.att >= -20 ? 'var(--accent)' : 'var(--bad)'}"></i></div>
+    <div class="hint">Mögen: ${resList(n.likes)} · Haben: ${resList(n.has)}</div>
+    <div class="actions">${acts.join('')}</div>${offers}</div>`;
+}
+
+// ---------- Land (Phase 5) ----------
+const BUD = { steuern: 'Steuern', provinzen: 'Provinzen', tribut: 'Tribut der Vasallen', handel: 'Handel und Zölle', lohn: 'Löhne (Bau, Schule, Heiler …)', sold: 'Sold der Krieger', gesetze: 'Kosten der Gesetze' };
+function landHtml(d) {
+  const L = d.land;
+  if (!L) return '<p>Provinzen gibt es in dieser Version noch nicht.</p>';
+  let html = '';
+  if (!L.land) html += `<p>Die Stufe <b>Land</b> kommt nach der Stadt (siehe „Nächste Stufe“). Dann könnt ihr Außenposten gründen, Gesetze erlassen und Steuern je Schicht festlegen. Die Provinzen siehst du schon jetzt mit der Taste <b>P</b>.</p>`;
+  html += `<div class="actions"><button data-prov="1">${app.provOn ? '🗺 Provinzkarte ausblenden' : '🗺 Provinzkarte zeigen'} <span class="hint">(P)</span></button></div>`;
+  // Haushalt
+  if (d.econ) {
+    const keys = Object.keys(BUD);
+    const rows = keys.map((k) => ({ k, t: L.bud.today[k] ?? 0, a: L.bud.avg[k] ?? 0 })).filter((r) => r.t || r.a);
+    const sumA = rows.reduce((a, r) => a + r.a, 0);
+    html += `<h3>Staatshaushalt <span class="hint">(Staatskasse ${d.econ.treasury} 🪙)</span></h3><table class="goods"><tr><th>Posten</th><th>heute bisher</th><th>Ø pro Tag (${L.bud.days} Tage)</th></tr>${rows.map((r) => `<tr><td>${BUD[r.k]}</td><td class="${r.t < 0 ? 'up' : 'down'}">${r.t.toFixed(1)}</td><td class="${r.a < 0 ? 'up' : 'down'}">${r.a.toFixed(1)}</td></tr>`).join('')}<tr><td><b>Saldo</b></td><td></td><td class="${sumA < 0 ? 'up' : 'down'}"><b>${sumA.toFixed(1)}</b></td></tr></table>`;
+    if (!rows.length) html += '<p class="hint">Der Haushalt wird ab jetzt täglich aufgezeichnet.</p>';
+    // Steuern je Schicht
+    if (L.land) {
+      const cls = d.econ.classes;
+      html += `<h3>Steuer je Schicht</h3>${Object.entries(cls).map(([k, c]) => { const v = L.taxCls[k] ?? L.tax; return `<div class="taxrow"><span><span class="dot" style="background:${c.color}"></span> ${esc(c.name)} <span class="hint">(${c.n}, Stimmung ${c.mood ?? '–'})</span></span><input type="range" min="0" max="60" step="1" value="${v}" data-taxcls="${k}"><b>${v} %</b></div>`; }).join('')}
+        <p class="hint">Bauern werden ab 25 % unruhig, Handwerker ab 20 %, Elite ab 25 %, Gelehrte ab 25 %.</p>`;
+    }
+  }
+  // Gesetze
+  const laws = app.data.laws ?? {};
+  html += `<h3>Gesetze${L.land ? '' : ' <span class="hint">(ab der Stufe Land)</span>'}</h3><div class="ov-grid">${Object.entries(laws).filter(([k]) => k !== '_info').map(([k, l]) => `<div class="tech${L.laws[k] ? ' done' : ''}"><h4>${esc(l.name)}<span>${L.laws[k] ? '✓' : ''}</span></h4><div>${esc(l.desc)}</div><div class="un">${esc(l.fx)}</div><button data-law="${k}" data-on="${L.laws[k] ? 0 : 1}"${L.land ? '' : ' disabled'}>${L.laws[k] ? 'Abschaffen' : 'Einführen'}</button></div>`).join('')}</div>`;
+  // Provinzen
+  const cost = Object.entries(L.colonyCost).map(([k, v]) => amt(k, v)).join(' ');
+  html += `<h3 style="margin-top:14px">Provinzen</h3><table class="goods"><tr><th>Provinz</th><th>gehört</th><th>Felder</th><th>Siedler</th><th>bringt</th><th></th></tr>${L.provs.map((p) => `<tr><td>${p.known ? esc(p.n) : '<span class="hint">unerforscht</span>'}</td><td>${esc(p.owner)}</td><td>${p.size}</td><td>${p.o === 'P' && p.k ? p.pop : ''}</td><td>${p.known ? resIcon(p.good) : ''}</td><td>${p.o == null && p.known && L.land ? `<button data-colony="${p.k}"${L.rathaus ? '' : ' disabled'}>Außenposten</button>` : ''}<button data-goto="${p.x},${p.y}">📍</button></td></tr>`).join('')}</table>
+    <p class="hint">Außenposten kosten ${cost} und ${L.colonists} Siedler aus eurer Stadt. Jede eigene Provinz bringt täglich Taler und Waren und wächst mit der Zeit. Vasallen könnt ihr ab der Stufe Land eingliedern (Überblick → Nachbarn).</p>`;
+  return html;
+}
+function bindNationUi(body) {
+  const again = () => setTimeout(renderOverview, 250);
+  body.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'nation', nat: +b.dataset.nat, act: b.dataset.act, i: b.dataset.i != null ? +b.dataset.i : undefined }); again(); }; });
+  body.querySelectorAll('[data-recruit]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'recruit', n: +b.dataset.recruit }); again(); }; });
+  body.querySelectorAll('[data-goto]').forEach((b) => { b.onclick = () => { const [x, y] = b.dataset.goto.split(',').map(Number); $('overview').hidden = true; app.renderer.centerOn(x, y); }; });
+  body.querySelectorAll('[data-law]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'law', key: b.dataset.law, on: b.dataset.on === '1' }); again(); }; });
+  body.querySelectorAll('[data-colony]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'colony', prov: +b.dataset.colony }); again(); }; });
+  body.querySelectorAll('[data-prov]').forEach((b) => { b.onclick = () => { toggleProvinces(); again(); }; });
+  body.querySelectorAll('[data-taxcls]').forEach((inp) => {
+    inp.oninput = () => { inp.nextElementSibling.textContent = inp.value + ' %'; };
+    inp.onchange = () => { sendCmd({ type: 'taxCls', cls: inp.dataset.taxcls, value: +inp.value }); };
+    inp.onpointerdown = () => { app.ovAt = Date.now() + 60000; };
+    inp.onpointerup = () => { app.ovAt = Date.now(); };
+  });
+}
+function toggleProvinces() {
+  app.provOn = !app.provOn;
+  if (app.provOn) refreshProvinces(); else app.renderer.setProvinces(null);
+  toast(app.provOn ? 'Provinzkarte an (P zum Ausblenden)' : 'Provinzkarte aus');
+}
+async function refreshProvinces() {
+  app.provAt = performance.now();
+  const d = await request({ type: 'provinces' });
+  if (app.provOn && d) app.renderer.setProvinces(d);
+}

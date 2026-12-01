@@ -1,7 +1,7 @@
 // Lädt die Spieldaten aller Phasen und mischt sie zu einem Objekt zusammen.
 // Spätere Phasen ergänzen Ressourcen, Jobs, Gebäude und Werte, ohne frühere Dateien zu ändern.
 
-export const DATA_FILES = ['data/phase1.json', 'data/phase2.json', 'data/phase3.json'];
+export const DATA_FILES = ['data/phase1.json', 'data/phase2.json', 'data/phase3.json', 'data/phase4.json', 'data/phase5.json'];
 
 export function mergeData(parts) {
   const out = {};

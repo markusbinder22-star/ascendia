@@ -5,6 +5,7 @@ import { B, F, FLAG_RIVER } from './worldgen.js';
 import { PathFinder } from './path.js';
 import { DAYS_PER_YEAR } from './state.js';
 import * as V from './village.js';
+import * as N from './nations.js';
 
 export const STEP = 0.1; // Spielstunden pro Rechenschritt
 const SEASON_TEMP = [12, 22, 9, -3];
@@ -18,7 +19,7 @@ let events = [];
 let dirtyBuildings = false;
 let tileChanges = [];
 
-export function setData(data, biomes) { D = data; BIOMES = biomes; V.setVillageData(data); }
+export function setData(data, biomes) { D = data; BIOMES = biomes; V.setVillageData(data); N.setNationData(data); }
 export function markBuildingsDirty() { dirtyBuildings = true; }
 
 const rnd = Math.random;
@@ -137,7 +138,7 @@ function take(s, i, res, amt) {
     }
   }
 }
-function setFeature(s, i, f) {
+export function setFeature(s, i, f) {
   s.world.feature[i] = f;
   tileChanges.push([i, f]);
 }
@@ -169,7 +170,7 @@ function regrowDaily(s) {
 export function setupGame(s) {
   const w = s.world;
   s.time.hour ??= 8;
-  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); ensureExplored(s); return; }
+  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); ensureExplored(s); N.ensure(s); return; }
   const diff = DIFFS.includes(s.settings?.diff) ? s.settings.diff : 'normal';
   const st = w.start;
   const camp = { x: st.x, y: st.y };
@@ -204,6 +205,7 @@ export function setupGame(s) {
   V.ensureVillage(s);
   ensureExplored(s);
   spawnAnimals(s, true);
+  N.ensure(s);
   updateAttract(s);
   tileChanges = [];
   dirtyBuildings = true;
@@ -293,6 +295,7 @@ export function advance(s, hours) {
     if (Math.floor(prevHour) !== Math.floor(s.time.hour)) hourly(s);
     for (const p of g.people) if (p.status !== 'gone') updatePerson(s, p, STEP);
     for (const a of g.animals) updateAnimal(s, a, STEP * D.balance.actionSpeed);
+    N.step(s, STEP * D.balance.actionSpeed);
     g.people = g.people.filter((p) => p.status !== 'gone');
     g.animals = g.animals.filter((a) => !a.dead);
     void prevDay;
@@ -390,7 +393,7 @@ function expeditionHourly(s) {
   if (rnd() < 0.5) loot.stein = 8 + Math.floor(rnd() * 10);
   const cap = capacity(s);
   for (const [k, v] of Object.entries(loot)) g.stock[k] = Math.min((cap[k] ?? 999) + v, (g.stock[k] ?? 0) + v);
-  const found = V.neighborsFoundNear ? V.neighborsFoundNear(s, e.x, e.y, 18) : [];
+  const found = N.foundNear(s, e.x, e.y, 18);
   pushEvent('expedition', `Das Schiff ist zurück! Es hat im ${e.dir} ${n > 40 ? 'neues Land' : 'eine kleine Küste'} entdeckt und bringt ${Object.entries(loot).map(([k, v]) => `${v} ${D.resources[k].name}`).join(', ')} mit.${found.length ? ` Dort leben Menschen: ${found.join(', ')}!` : ''}`);
   dirtyBuildings = true;
 }
@@ -439,6 +442,7 @@ function hourly(s) {
   }
   updateAttract(s);
   V.hourly(s);
+  N.hourly(s);
   if (h >= 7 && h <= 17) maybeWanderer(s);
   if (h % 3 === 0) tips(s);
 }
@@ -468,6 +472,7 @@ function daily(s) {
   // Tiere nachwachsen
   if (g.animals.filter((a) => !a.pred).length < animalCap(s)) spawnAnimals(s, false);
   V.daily(s);
+  N.daily(s);
   // Stufen
   checkStage(s);
 }
@@ -762,7 +767,7 @@ function think(s, p, T) {
   const k = p.task?.k;
   if (p.status === 'wanderer' || p.status === 'leaving') return;
   const night = isNight(s.time.hour);
-  if (k === 'sleep' || k === 'drink') return;
+  if (k === 'sleep' || k === 'drink' || k === 'march') return;
   if (k === 'warm' && !night && n.energy >= 12) return;
   // Schlafen
   const ordered = (p.orderUntil ?? 0) > absHours(s.time) && n.energy >= 12;
@@ -1040,6 +1045,7 @@ function act(s, p, dt) {
   p.anim = 'idle';
   if (!t) return;
   const now = absHours(s.time);
+  if (N.act(s, p, dt)) return;
   if (V.actV(s, p, dt)) return;
   switch (t.k) {
     case 'arrive': {
@@ -1260,7 +1266,7 @@ function updateAnimal(s, a, dt) {
 // Schutz: brennendes Feuer, Dornenhecke, viele Leute, Wachen, Speere (Werkzeug). Angriffe verletzen, töten aber nicht.
 const PRED_BIOMES = { wolf: () => [B.FOREST, B.TAIGA], baer: () => [B.MOUNTAIN, B.HILLS] };
 const DIR_NAMES = ['Osten', 'Südosten', 'Süden', 'Südwesten', 'Westen', 'Nordwesten', 'Norden', 'Nordosten'];
-function dirName(dx, dy) {
+export function dirName(dx, dy) {
   const sx = dx - dy, sy = dx + dy; // Bildschirmrichtung (oben = Norden)
   const a = Math.atan2(sy, sx);
   return DIR_NAMES[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
@@ -1281,9 +1287,10 @@ export function defenseOf(s) {
   const fire = fires(s).some((b) => b.burning) ? 3 : 0;
   const hedge = Math.min(7, g.buildings.reduce((a, b) => a + (b.done && D.buildings[b.type]?.guard ? (b.seg ? D.buildings[b.type].guard : 2) : 0), 0));
   const group = Math.min(3, ms.length * 0.35);
-  const guards = g.people.filter((p) => p.task?.k === 'patrol').length * 2;
+  const guards = g.people.filter((p) => p.task?.k === 'patrol' && p.task.job !== 'krieger').length * 2;
   const spears = g.techs?.werkzeug ? 1 : 0;
-  return { fire, hedge, group, guards, spears, total: fire + hedge + group + guards + spears };
+  const soldiers = N.soldierPower(s, N.homeSoldiers(s));
+  return { fire, hedge, group, guards, spears, soldiers, total: fire + hedge + group + guards + spears + soldiers };
 }
 function predatorsHourly(s, h) {
   const g = s.game;
@@ -1528,7 +1535,7 @@ export function command(s, c) {
       const def = D.buildings[b.type];
       for (const q of g.people) if (q.task?.id === b.id && q.task.k !== 'sleep') { q.task = null; q.path = null; }
       const refund = b.unpaid ? 0 : b.done ? 0.5 : 1;
-      for (const [k, v] of Object.entries(def.cost)) g.stock[k] += Math.floor(v * refund);
+      for (const [k, v] of Object.entries(def.cost ?? {})) g.stock[k] += Math.floor(v * refund);
       if (!b.done && b.from) { // Ausbau abbrechen: das alte Gebäude bleibt
         b.type = b.from; b.from = null; b.done = true; b.progress = D.buildings[b.type].work; b.unpaid = false;
         dirtyBuildings = true; updateAttract(s);
@@ -1540,6 +1547,11 @@ export function command(s, c) {
       updateAttract(s);
       pushEvent('toast', b.done ? `${def.name} abgerissen (halbes Material zurück).` : `Baustelle ${def.name} aufgegeben (Material zurück).`);
       break;
+    }
+    default: {
+      const err = N.command(s, c);
+      if (err) pushEvent('toast', err);
+      dirtyBuildings = true;
     }
   }
 }
@@ -1606,6 +1618,9 @@ export function placeError(s, x, y, type) {
   const here = g.buildings.find((o) => o.x === x && o.y === y);
   if (here && !(here.done && type && D.buildings[here.type]?.upgrade === type)) return 'Hier steht schon etwas.';
   if (here) return null; // Ausbau an Ort und Stelle
+  if (g.nb?.some((o) => !o.hidden && o.x === x && o.y === y)) return 'Hier steht ein fremdes Haus.';
+  const nat = N.nationAt(s, x, y, 7);
+  if (nat) return `Das ist das Land ${N.nationLabel(nat, 'von')}.`;
   const tight = def?.tight;
   if (!def?.line && g.buildings.some((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1 && !D.buildings[o.type]?.line && !(tight && D.buildings[o.type]?.tight))) return 'Zu nah an einem anderen Gebäude.';
   const R = D?.village?.campRadius?.[s.stage] ?? 10;
@@ -1626,10 +1641,11 @@ export function snapshot(s) {
   const ents = [];
   for (const p of g.people) {
     const t = p.task;
-    const inside = t && ((t.k === 'sleep' && t.asleep && t.bed) || (t.k === 'warm' && t.hut && !(p.path && p.path.length))) ? 1 : 0;
+    const inside = N.hiddenMarch(p) ? 1 : t && ((t.k === 'sleep' && t.asleep && t.bed) || (t.k === 'warm' && t.hut && !(p.path && p.path.length))) ? 1 : 0;
     ents.push({ id: p.id, k: 'p', x: +p.x.toFixed(3), y: +p.y.toFixed(3), a: p.anim, d: p.dir, c: p.carry?.amt > 0.5 ? p.carry.res : null, pl: p.player, st: p.status, lk: p.look, i: inside, sk: p.sick ? 1 : 0, ch: p.child ? 1 : 0, cl: p.cls ?? null });
   }
   for (const a of g.animals) ents.push({ id: a.id, k: a.kind, x: +a.x.toFixed(3), y: +a.y.toFixed(3), a: a.anim, d: a.dir });
+  N.snapshot(s, ents);
   return ents;
 }
 
@@ -1637,7 +1653,7 @@ export function buildingsList(s) {
   const lineAt = new Map();
   for (const b of s.game.buildings) if (D.buildings[b.type]?.line) lineAt.set(b.x + ',' + b.y, b.type);
   const mask = (b) => (lineAt.get((b.x + 1) + ',' + b.y) === b.type ? 1 : 0) | (lineAt.get(b.x + ',' + (b.y + 1)) === b.type ? 2 : 0) | (lineAt.get((b.x - 1) + ',' + b.y) === b.type ? 4 : 0) | (lineAt.get(b.x + ',' + (b.y - 1)) === b.type ? 8 : 0);
-  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: D.buildings[b.type]?.line ? 'm' + mask(b) : V.fieldVariant(b), line: !!D.buildings[b.type]?.line, u: !!b.unpaid, a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null }));
+  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: D.buildings[b.type]?.line ? 'm' + mask(b) : V.fieldVariant(b), line: !!D.buildings[b.type]?.line, u: !!b.unpaid, a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null })).concat(N.buildingsList(s));
 }
 
 export function info(s) {
@@ -1664,7 +1680,10 @@ export function info(s) {
     fest: (g.fest?.until ?? 0) > absHours(s.time),
     festReady: absHours(s.time) - (g.fest?.last ?? -9999) >= (D.village?.festCooldownDays ?? 12) * 24,
     econ: g.econ ? { tax: g.econ.tax, treasury: Math.round(g.econ.treasury), index: g.econ.index, gini: g.econ.gini } : null,
-    next: s.stage === 'stamm' ? V.reqStatus(s, 'dorf') : s.stage === 'dorf' ? V.reqStatus(s, 'stadt') : null,
+    next: V.nextStage(s) ? V.reqStatus(s, V.nextStage(s)) : null,
+    war: (g.nations ?? []).filter((n) => n.rel === 'war').map((n) => n.name),
+    soldiers: N.soldiers(s).length,
+    nat: N.natBrief(s),
     sick: members(s).filter((p) => p.sick).length,
     harvests: g.harvests ?? 0,
     people: g.people.filter((p) => p.status !== 'gone').map((p) => ({

@@ -730,6 +730,89 @@ DRAW_B2.feld = DRAW_B2['feld:s3'];
 DRAW_B2.garten = DRAW_B2['garten:s3'];
 
 /** Flache Gebäude liegen unter Figuren */
+// ---------- Phase 4/5: Kaserne, Gesandtenhaus, Rathaus, Außenposten ----------
+function spearRack(g, x, y) {
+  line(g, 1, 0x4a3420, [[x - 5, y], [x - 5, y - 9]]); line(g, 1, 0x4a3420, [[x + 5, y + 1], [x + 5, y - 8]]);
+  line(g, 0.8, 0x5a3d22, [[x - 5, y - 7], [x + 5, y - 6]]);
+  for (let k = -3; k <= 3; k += 2) { line(g, 0.6, 0x6a4a2a, [[x + k, y + 1], [x + k + 1.5, y - 13]]); poly(g, 0xb0a890, [[x + k + 1.1, y - 13], [x + k + 1.9, y - 16], [x + k + 2.3, y - 13]]); }
+}
+function shield(g, x, y, c) {
+  g.beginFill(0x3a2a18); g.drawEllipse(x + 0.4, y + 0.4, 3.2, 3.8); g.endFill();
+  g.beginFill(c); g.drawEllipse(x, y, 3, 3.6); g.endFill();
+  g.beginFill(0xc8b070); g.drawCircle(x, y, 0.9); g.endFill();
+}
+DRAW_B2.kaserne = (g) => {
+  shadowIso(g, 30, 24);
+  // Übungsplatz (Sand) vorne
+  groundPatch(g, 30, 22, 0xb8a47a, 0.7);
+  const c = new PIXI.Graphics();
+  house(c, 22, 12, 10, { wall: 0x9a7a52, roof: 0x7a4a2e, logs: true, rh: 7, door: true, doorU: -6, windows: [[3, 6], [7, 6]], seed: 31 });
+  c.position.set(...P(-3, -6));
+  g.addChild(c);
+  spearRack(g, ...P(9, 4));
+  shield(g, ...P(-10, 6, 3), 0x8a2a2a); shield(g, ...P(-6, 8, 3), 0x2a4a8a);
+  // Strohpuppe zum Üben
+  const [px, py] = P(4, 10);
+  line(g, 1, 0x5a3d22, [[px, py], [px, py - 12]]); line(g, 0.9, 0x5a3d22, [[px - 4, py - 9], [px + 4, py - 9]]);
+  g.beginFill(0xd8c070); g.drawEllipse(px, py - 8, 2.4, 3.6); g.endFill(); g.beginFill(0xe0c880); g.drawCircle(px, py - 13, 2); g.endFill();
+  // Fahne
+  const [fx, fy] = P(-12, -10, 0);
+  line(g, 0.8, 0x3a2a18, [[fx, fy], [fx, fy - 30]]);
+  poly(g, 0x9a2a2a, [[fx, fy - 30], [fx + 9, fy - 28], [fx, fy - 25]]);
+};
+DRAW_B2.gesandtenhaus = (g) => {
+  shadowIso(g, 24, 20);
+  house(g, 20, 16, 13, { wall: 0xd8ccb0, roof: 0x3a5a8a, style: 'tile', timber: true, stories: 2, rh: 9, door: true, doorU: 0, windows: [[-6, 4], [6, 4], [-6, 10], [6, 10]], seed: 41 });
+  // drei Fahnen fremder Völker
+  const cols = [0x3a7ab8, 0xc08a2a, 0x4a7a2a];
+  for (let k = 0; k < 3; k++) {
+    const [fx, fy] = P(-12 + k * 5, 11 + k * 0.5);
+    line(g, 0.8, 0x3a2a18, [[fx, fy], [fx, fy - 22]]);
+    poly(g, cols[k], [[fx, fy - 22], [fx + 7, fy - 20.5], [fx + 6, fy - 18], [fx, fy - 17]]);
+  }
+  barrel(g, ...P(11, 9), 0.8);
+};
+DRAW_B2.rathaus = (g) => {
+  shadowIso(g, 32, 26);
+  // Freitreppe
+  for (let k = 0; k < 3; k++) poly(g, shadeC(0xa8a090, 1 - k * 0.06), [P(-6, 13 + 3 - k, k), P(6, 13 + 3 - k, k), P(6, 13 + 2 - k, k + 1), P(-6, 13 + 2 - k, k + 1)]);
+  house(g, 28, 24, 17, { wall: 0xc8b89a, brick: true, roof: 0x8a3a2a, style: 'tile', rh: 12, door: true, doorU: 0, doorH: 8, windows: [[-9, 6], [9, 6], [-9, 13], [-3, 13], [3, 13], [9, 13]], rwindows: [[6, 8], [-6, 8]], seed: 51 });
+  // Turm mit Uhr
+  const H = 17 + 12;
+  poly(g, 0xb8a888, [P(-3, 3, H - 4), P(3, 3, H - 4), P(3, 3, H + 9), P(-3, 3, H + 9)]);
+  poly(g, 0x8a7a62, [P(3, 3, H - 4), P(3, -3, H - 4), P(3, -3, H + 9), P(3, 3, H + 9)]);
+  const [cx, cy] = P(0, 3, H + 4); g.beginFill(0xf0e8d0); g.drawEllipse(cx, cy, 2.2, 2.4); g.endFill();
+  line(g, 0.4, 0x2a2018, [[cx, cy], [cx, cy - 1.6]]); line(g, 0.4, 0x2a2018, [[cx, cy], [cx + 1.2, cy]]);
+  poly(g, 0x6a2a1e, [P(-4, 4, H + 9), P(4, 4, H + 9), P(0, 0, H + 19)]);
+  poly(g, 0x4a1e14, [P(4, 4, H + 9), P(4, -4, H + 9), P(0, 0, H + 19)]);
+  const [fx, fy] = P(0, 0, H + 19);
+  line(g, 0.6, 0x3a2a18, [[fx, fy], [fx, fy - 7]]);
+  poly(g, 0xd8a030, [[fx, fy - 7], [fx + 7, fy - 6], [fx, fy - 4]]);
+};
+DRAW_B2.aussenposten = (g) => {
+  shadowIso(g, 24, 22);
+  // kleine Palisade rundum
+  for (let k = 0; k < 18; k++) {
+    const a = (k / 18) * Math.PI * 2, [x, y] = P(Math.cos(a) * 11, Math.sin(a) * 11);
+    if (k > 3 && k < 6) continue; // Tor
+    line(g, 1.6, 0x6a4a2a, [[x, y], [x, y - 7]]); g.beginFill(0x8a6238); g.drawPolygon([x - 0.8, y - 7, x, y - 8.6, x + 0.8, y - 7]); g.endFill();
+  }
+  const c = new PIXI.Graphics();
+  house(c, 12, 10, 8, { wall: 0xa88a62, roof: 0x9a7a3a, logs: true, rh: 6, door: true, seed: 61 });
+  c.position.set(...P(-1, -1));
+  g.addChild(c);
+  woodpile(g, ...P(5, 4), 3);
+  const [fx, fy] = P(4, -5);
+  line(g, 0.8, 0x3a2a18, [[fx, fy], [fx, fy - 24]]);
+  poly(g, 0xd8a030, [[fx, fy - 24], [fx + 8, fy - 22.5], [fx, fy - 20]]);
+};
+/** Fahnen der fremden Völker: Stange und weißes Tuch (wird eingefärbt) */
+export function bannerTextures(bake) {
+  const pole = bake((g) => { line(g, 1.1, 0x3a2a18, [[14, 4], [14, -38]]); g.beginFill(0xc8a040); g.drawCircle(14, -38.5, 1.1); g.endFill(); });
+  const cloth = bake((g) => { poly(g, 0xffffff, [[14.5, -37], [27, -35], [25, -31], [27, -27], [14.5, -28]]); poly(g, 0xd8d8d8, [[14.5, -31], [26, -30], [27, -27], [14.5, -28]]); });
+  return { pole, cloth };
+}
+
 export const FLAT = new Set(['feld', 'garten', 'versammlungsplatz', 'lehmgrube', 'markt']);
 /** Schornsteine: Position für Rauch, wenn die Werkstatt arbeitet (relativ zum Fußpunkt) */
 export const CHIMNEY = {
@@ -758,6 +841,18 @@ export function carryTextures2(bake, R) {
   t.kraeuter = bake((g) => {
     for (let k = 0; k < 6; k++) { line(g, 0.6, 0x5a8a3a, [[-6, -12], [-9 + k * 1.2, -21]]); g.beginFill(k % 2 ? 0x6a9a4a : 0x8ab05a); g.drawEllipse(-9 + k * 1.2, -21, 0.9, 1.3); g.endFill(); }
     line(g, 1, 0x8a6a34, [[-8.4, -14], [-3.5, -14]]);
+  }, R);
+  t.speer = bake((g) => {
+    line(g, 0.9, 0x6a4a2a, [[-7, -6], [3, -27]]);
+    poly(g, 0xc0b8a0, [[2.4, -26.5], [4.6, -31], [4, -26]]);
+    g.beginFill(0x3a2a18); g.drawEllipse(-5.6, -13, 2.6, 3.2); g.endFill();
+    g.beginFill(0x8a3a2a); g.drawEllipse(-6, -13.4, 2.4, 3); g.endFill();
+    g.beginFill(0xc8b070); g.drawCircle(-6, -13.4, 0.7); g.endFill();
+  }, R);
+  t.buendel = bake((g) => {
+    g.beginFill(0xb89a6a); g.drawEllipse(-4, -19, 5, 4); g.endFill();
+    g.beginFill(0xc8aa78); g.drawEllipse(-4.6, -20, 3.6, 2.6); g.endFill();
+    line(g, 0.6, 0x6a4a2a, [[-8.5, -19], [0.5, -19]]);
   }, R);
   return t;
 }

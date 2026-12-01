@@ -313,3 +313,17 @@ table.goods th:first-child, table.goods td:first-child { text-align: left; }
 }
 .pcard .trait { grid-column: 1 / -1; font-size: 11px; color: #d8c48a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pcard .trait .weak { color: var(--muted); }
+
+/* Phase 4/5: Nachbarn und Land */
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+.nation { border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: var(--panel-2); font-size: 13px; }
+.nation h4 { margin: 0 0 3px; font-size: 14.5px; display: flex; align-items: center; gap: 6px; }
+.nation .rel { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line); }
+.nation .rel.good { color: var(--good); border-color: var(--good); }
+.nation .rel.bad { color: var(--bad); border-color: var(--bad); }
+.nation .rel.neutral { color: var(--muted); }
+.nation .bar.att { height: 5px; margin: 4px 0 6px; }
+.nation .actions { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.nation .actions button, .offers button { font-size: 12px; padding: 4px 9px; }
+.offers { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
+.warnline { color: var(--bad); font-weight: 600; }

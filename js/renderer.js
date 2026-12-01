@@ -9,7 +9,8 @@
 import { hash2 } from './rng.js';
 import { F, B, FLAG_RIVER } from './worldgen.js';
 import * as ART from './art.js';
-import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE, boatTextures } from './art2.js';
+import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE, boatTextures, bannerTextures } from './art2.js';
+import { computeProvMap } from './nations.js';
 
 export const TW = 64;        // Kachelbreite
 export const TH = 32;        // Kachelhöhe
@@ -230,7 +231,8 @@ export class IsoRenderer {
     this.fx = new PIXI.Container();      // Rauch usw. (über dem Gelände)
     this.ghost = new PIXI.Sprite();      // Bau-Vorschau
     this.ghost.visible = false;
-    this.camera.addChild(this.terrain, this.overlay, this.fx, this.ghost);
+    this.provLayer = new PIXI.Container();
+    this.camera.addChild(this.terrain, this.provLayer, this.overlay, this.fx, this.ghost);
     // Tageslicht: Multiplikation über der Welt, darüber additive Lichter (Feuerschein), dann Wetter
     this.nightOverlay = new PIXI.Sprite(PIXI.Texture.WHITE);
     this.nightOverlay.blendMode = PIXI.BLEND_MODES.MULTIPLY;
@@ -642,6 +644,7 @@ export class IsoRenderer {
     }
     this.figTex = ART.figureTextures(R);
     this.boatTex = boatTextures((fn) => ART.bake(R, fn));
+    this.bannerTex = bannerTextures((fn) => ART.bake(R, fn));
     this.carryTex = ART.carryTextures(R);
     this.animalTex = ART.animalTextures(R);
     this.buildTex = ART.buildingTextures(R);
@@ -731,6 +734,11 @@ export class IsoRenderer {
         continue;
       }
       add((b.v && this.buildTex[b.type + ':' + b.v]) || this.buildTex[b.type]);
+      if (b.nc && b.flag) {
+        add(this.bannerTex.pole, 1, 0.3);
+        const cl = add(this.bannerTex.cloth, 1, 0.31);
+        cl.tint = hex(b.nc);
+      }
       if ((b.type === 'bootssteg' || b.type === 'hafen') && chunk) this._addBoat(b, chunk, big);
       if (CHIMNEY[b.type] && chunk) {
         const sm = { b, x: c.x + CHIMNEY[b.type][0], y: c.y + CHIMNEY[b.type][1], smoke: [], chunk, home: HOME_SMOKE.has(b.type) };
@@ -801,6 +809,7 @@ export class IsoRenderer {
       } else {
         e.px = e.x; e.py = e.y;
       }
+      if (e.d?.fc !== d.fc) e.fcHex = null;
       e.d = d;
       e.t0 = now;
     }
@@ -852,6 +861,8 @@ export class IsoRenderer {
       g.lineStyle(0.8, 0xffffff, 0.8); g.drawEllipse(0, 0, 11, 5.5);
     } else if (e.d.pl) {
       g.lineStyle(1.2, 0xffd166, 0.75); g.drawEllipse(0, 0, 7.5, 3.6);
+    } else if (e.d.w) {
+      g.lineStyle(1.2, 0xd04030, 0.8); g.drawEllipse(0, 0, 7, 3.4);
     }
     e.ringSel = sel;
   }
@@ -919,7 +930,7 @@ export class IsoRenderer {
         e.body.scale.x = (d.d < 0 ? -1 : 1) * sc;
         const skinT = d.sk ? ART.mixC(ART.SKIN[(d.lk?.skin ?? 0) % ART.SKIN.length], 0x9ac08a, 0.45) : ART.SKIN[(d.lk?.skin ?? 0) % ART.SKIN.length];
         if (e.layers.skin.tint !== skinT) e.layers.skin.tint = skinT;
-        const clothT = d.pl ? 0x9a5a3a : d.cl ? (CLASS_CLOTH[d.cl] ?? ART.CLOTH[(d.lk?.cloth ?? 0) % ART.CLOTH.length]) : ART.CLOTH[(d.lk?.cloth ?? 0) % ART.CLOTH.length];
+        const clothT = d.st === 'foreign' ? (e.fcHex ??= hex(d.fc ?? '#888888')) : d.pl ? 0x9a5a3a : d.cl ? (CLASS_CLOTH[d.cl] ?? ART.CLOTH[(d.lk?.cloth ?? 0) % ART.CLOTH.length]) : ART.CLOTH[(d.lk?.cloth ?? 0) % ART.CLOTH.length];
         if (e.layers.cloth.tint !== clothT) e.layers.cloth.tint = clothT;
         e.view.visible = !d.i; // in der Hütte: nicht sichtbar
       } else {
@@ -974,7 +985,7 @@ export class IsoRenderer {
     for (const b of list) {
       seen.add(b.id);
       const old = this.bmap.get(b.id);
-      if (!old || old.done !== b.done || old.type !== b.type || old.v !== b.v || old.u !== b.u) {
+      if (!old || old.done !== b.done || old.type !== b.type || old.v !== b.v || old.u !== b.u || old.nc !== b.nc) {
         dirty.add(chunkOfB(b));
         this.bmap.set(b.id, { ...b });
       } else {
@@ -1262,6 +1273,48 @@ export class IsoRenderer {
   }
 
   // ---------- Overlay: Hover & Auswahl ----------
+  /** Provinzkarte: Grenzen, Einfärbung nach Besitzer und Namen. null blendet sie aus. */
+  setProvinces(data) {
+    const L = this.provLayer;
+    for (const c of L.removeChildren()) c.destroy({ children: true });
+    this.provLabels = [];
+    if (!data || !this.world) return;
+    const w = this.world, ex = w.explored;
+    const pm = computeProvMap(w, data.seeds);
+    const fill = new PIXI.Graphics(), border = new PIXI.Graphics();
+    const col = data.seeds.map((q) => (q.c ? hex(q.c) : null));
+    for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) {
+      const i = y * w.w + x, k = pm[i];
+      if (k < 0 || (ex && !ex[i])) continue;
+      if (col[k] != null) {
+        const p = [this.cornerToScreen(x, y), this.cornerToScreen(x + 1, y), this.cornerToScreen(x + 1, y + 1), this.cornerToScreen(x, y + 1)];
+        fill.beginFill(col[k], 0.34); fill.drawPolygon(p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); fill.endFill();
+      }
+      // Grenze rechts (x+1) und unten (y+1)
+      if (x + 1 < w.w && pm[i + 1] !== k && pm[i + 1] >= 0) {
+        const a = this.cornerToScreen(x + 1, y), b = this.cornerToScreen(x + 1, y + 1);
+        border.lineStyle(3.2, 0xfff4d0, 0.9); border.moveTo(a.x, a.y); border.lineTo(b.x, b.y);
+      }
+      if (y + 1 < w.h && pm[i + w.w] !== k && pm[i + w.w] >= 0) {
+        const a = this.cornerToScreen(x, y + 1), b = this.cornerToScreen(x + 1, y + 1);
+        border.lineStyle(3.2, 0xfff4d0, 0.9); border.moveTo(a.x, a.y); border.lineTo(b.x, b.y);
+      }
+    }
+    L.addChild(fill, border);
+    this.provLabels = [];
+    data.seeds.forEach((q) => {
+      if (ex && !ex[q.y * w.w + q.x]) return;
+      const t = new PIXI.Text(q.n, { fontFamily: 'Georgia, serif', fontSize: 30, fill: q.c ? hex(q.c) : 0xf4ecd8, stroke: 0x1a1410, strokeThickness: 5, fontWeight: '700', letterSpacing: 2 });
+      t.resolution = 2;
+      t.anchor.set(0.5, 1);
+      const p = this.tileToScreen(q.x, q.y, this.tileHeightPx(q.x, q.y));
+      t.position.set(p.x, p.y - 30);
+      L.addChild(t);
+      this.provLabels.push(t);
+      this._provZoom = null;
+    });
+  }
+
   _drawOverlay() {
     const o = this.overlay;
     o.clear();
@@ -1441,6 +1494,7 @@ export class IsoRenderer {
   }
 
   _update() {
+    if (this.provLabels?.length && this._provZoom !== this.zoom) { this._provZoom = this.zoom; const sc = Math.min(1.4, 0.62 / Math.max(0.2, this.zoom)); for (const t of this.provLabels) t.scale.set(sc); }
     if (this._viewDirty) this._updateVisibility();
     else this._prebuild();
     if (!this.keys.size) return;

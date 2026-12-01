@@ -4,7 +4,26 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 
 **Spielen:** https://markusbinder22-star.github.io/ascendia/
 
-## Stand: Phase 2 und 3 – Vom Stamm über das Dorf zur Stadt (v0.5)
+## Stand: Phase 4 und 5 – Nachbarn und Land (v0.7)
+
+**Nachbarn (Phase 4)**
+- **3–5 Computer-Völker** mit eigenen Dörfern auf der Karte (Flussvolk, Talvolk, Bergclan, Küstenleute, Waldmark), je mit Charakter (freundlich, zurückhaltend, stolz, kriegerisch), Fahne und eigenen Bewohnern. Ihre Dörfer wachsen mit euch mit (Hütten → Lehmhäuser → Fachwerk).
+- **Kontakt** durch Erkunden, Erkundungsfahrten oder ab dem Dorf durch Boten, die von selbst kommen.
+- **Überblick → Nachbarn:** Handel (Waren gegen Waren oder Taler, Kurs je nach Beziehung), Geschenke, Handelsabkommen und Bündnis (Forschung Diplomatie + Gesandtenhaus), Krieg erklären, Frieden anbieten.
+- **Krieg in Echtzeit:** Feindliche Krieger marschieren sichtbar (roter Ring) zu eurem Lager. Abwehr aus Feuer, Mauern, Wachen, Kriegern, vielen Leuten und Verbündeten. Ab der Stadt können kriegerische Völker von sich aus Krieg erklären.
+- **Kaserne und Krieger** (Forschung Bronzeguss): üben am Lager, verteidigen, bekommen Sold und ziehen auf Befehl gegen ein Nachbardorf. Sieg = Beute und das Volk wird Vasall (Tribut jeden Tag). Pferdezucht: +40 % Kampfkraft.
+
+**Land (Phase 5)**
+- Neue Stufe **Land** (50 Menschen, Forschung Verwaltung, Rathaus, Zufriedenheit 55, ein Verbündeter oder Vasall).
+- **Provinzen** (Taste P): Karte mit Grenzen, Namen und Besitzern. **Außenposten** in freien Provinzen (Material + 4 Siedler) bringen täglich Taler und Waren und wachsen. Vasallen lassen sich **eingliedern**.
+- **Gesetze:** Abgabenordnung, Wehrpflicht, Schulpflicht, Armenfürsorge, Zunftordnung, Marktfreiheit, Landrecht, Gerichtsbarkeit, Festtage – jedes mit Vor- und Nachteilen für die Schichten.
+- **Steuer je Schicht** (Bauern, Handwerker, Gelehrte, Elite) und **Staatshaushalt** mit Einnahmen (Steuern, Provinzen, Tribut, Handel) und Ausgaben (Löhne, Sold, Gesetze).
+
+Testabkürzungen (Browser-Konsole, F12), z. B. direkt in die Stadt mit allen Forschungen und Kontakt zu allen Völkern:
+`ascendia.worker.postMessage({type:'debug', people:45, stage:'stadt', techs:true, research:true, meet:true})`
+Weitere Schalter: `war:true` (ein Volk erklärt Krieg und schickt sofort Krieger), `ally:true`, `vassal:true`, `soldiers:8` (8 Leute werden Krieger), `finish:true` (Baustellen fertig), `stage:'land'`.
+
+## Phase 2 und 3 – Vom Stamm über das Dorf zur Stadt (v0.5/v0.6)
 
 **Dorf (Phase 2)**
 - Neue Stufe **Dorf** (ab 12 Menschen, Ackerbau entdeckt, Versammlungsplatz, eine Ernte, Zufriedenheit 50).
@@ -71,6 +90,8 @@ Testabkürzung (Browser-Konsole, F12): `ascendia.worker.postMessage({type:'debug
 | B | Baumenü |
 | Maus ziehen / WASD / Pfeile | Karte bewegen |
 | Mausrad, + / - | Zoom |
+| U | Überblick (Nächste Stufe, Wissen, Wirtschaft, Gesellschaft, Nachbarn, Land) |
+| P | Provinzkarte an/aus (ab der Stadt) |
 | Leertaste | Pause an/aus |
 | 1 / 2 / 3 | Geschwindigkeit |
 | F5 | Schnellspeichern |
@@ -88,6 +109,7 @@ js/main.js            UI: verbindet Simulation, Grafik, Speichern
 js/sim.worker.js      Simulation im Web Worker (kennt keine Grafik)
 js/game.js            Spiellogik: Figuren, Bedürfnisse, Arbeit, Gebäude, Wanderer
 js/village.js         Dorf und Stadt: Felder, Werkstätten, Zufriedenheit, Krankheit, Forschung, Geld, Schichten
+js/nations.js         Nachbarn und Land: Völker, Handel, Diplomatie, Krieg, Provinzen, Gesetze, Haushalt
 js/data.js            Lädt und mischt die Spieldaten-Dateien
 js/path.js            Wegfindung (A*)
 js/art.js             Prozedurale Grafiken: Bäume, Felsen, Figuren, Tiere, Gebäude, Feuer, Wetter
@@ -101,6 +123,8 @@ data/biomes.json      Biome: Namen, Farben, Fruchtbarkeit, Ressourcen (ohne Code
 data/phase1.json      Gebäude, Kosten, Tiere, Namen, Spielwerte (ohne Code änderbar)
 data/phase2.json      Dorf: Waren, Gebäude, Entdeckungen, Krankheiten, Zufriedenheit
 data/phase3.json      Stadt: Forschung, Preise, Schichten, Bildung
+data/phase4.json      Nachbarn: Völker, Kaserne, Gesandtenhaus, Forschung
+data/phase5.json      Land: Rathaus, Gesetze, Provinzen
 vendor/pixi.min.js    PixiJS 7.4.2 (MIT), lokal mitgeliefert statt CDN
 ```
 

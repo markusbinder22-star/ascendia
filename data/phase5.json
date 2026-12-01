@@ -1,0 +1,36 @@
+{
+  "_info": "Spieldaten Phase 5 (Land): Provinzen, Gesetze, Steuern je Schicht, Staatshaushalt, Armeen.",
+  "buildings": {
+    "rathaus": {
+      "name": "Rathaus", "cat": "wissen", "req": "verwaltung",
+      "desc": "Sitz von Rat und Kanzlei. Verwaltet Provinzen, Gesetze und den Staatshaushalt. Nötig für die Stufe Land.",
+      "cost": { "bretter": 30, "stein": 30, "keramik": 8, "stoff": 6 }, "work": 30, "max": 1
+    },
+    "aussenposten": {
+      "name": "Außenposten", "cat": "versorgung", "stage": "land", "buildable": false, "cost": {}, "work": 1, "beds": 2,
+      "desc": "Kleine Siedlung in einer neuen Provinz. Bringt Steuern und Waren aus der Provinz."
+    }
+  },
+  "research": {
+    "verwaltung": { "name": "Verwaltung", "cost": 360, "needs": ["recht", "mathematik"], "desc": "Schreiber, Register und Ämter: ein Land lässt sich regieren.", "unlocks": "Rathaus, Stufe Land" },
+    "pferdezucht": { "name": "Pferdezucht", "cost": 320, "needs": ["bronzeguss"], "desc": "Gezähmte Pferde für Boten und Reiter.", "unlocks": "Reiterei (Krieger +40 % Kampfkraft), schnellere Kolonisten" }
+  },
+  "stages": {
+    "land": {
+      "people": 50, "research": ["verwaltung"], "buildings": ["rathaus"], "satisfaction": 55, "allies": 1,
+      "text": "Aus der Stadt ist ein Land geworden! Ab jetzt gibt es Provinzen (Taste P), Gesetze, Steuern je Schicht und einen Staatshaushalt. Gründe Außenposten in freien Provinzen oder gewinne Nachbarn als Verbündete."
+    }
+  },
+  "laws": {
+    "abgaben": { "name": "Abgabenordnung", "desc": "Feste Steuerlisten statt Schätzung.", "fx": "+15 % Steuereinnahmen · Bauern −3 Stimmung", "cost": 0 },
+    "wehrpflicht": { "name": "Wehrpflicht", "desc": "Jede Familie stellt Krieger.", "fx": "Krieger ohne Lohn, +1 Kaserne-Platz je 10 Menschen · alle −3, Bauern −5 Stimmung", "cost": 0 },
+    "schulpflicht": { "name": "Schulpflicht", "desc": "Alle Kinder gehen zur Schule.", "fx": "Bildung ×1,5 · Kosten 2 Taler pro Schule und Tag", "cost": 2 },
+    "armenfuersorge": { "name": "Armenfürsorge", "desc": "Brot und Holz für die Ärmsten.", "fx": "Bauern +6 Stimmung · Kosten 0,15 Taler pro Person und Tag", "cost": 0 },
+    "zunft": { "name": "Zunftordnung", "desc": "Zünfte regeln Lehre und Qualität.", "fx": "Handwerk +15 % · Preise +10 % · Handwerker +5 Stimmung", "cost": 0 },
+    "marktfreiheit": { "name": "Marktfreiheit", "desc": "Fremde Händler dürfen frei verkaufen.", "fx": "Handel mit Nachbarn +20 % besser · Handwerker −3, Elite +4 Stimmung", "cost": 0 },
+    "landrecht": { "name": "Landrecht", "desc": "Geschriebene Rechte an Feldern und Erbe.", "fx": "Felder +10 % · Elite +5, Bauern −2 Stimmung", "cost": 0 },
+    "gerichte": { "name": "Gerichtsbarkeit", "desc": "Richter in jeder Provinz.", "fx": "Sicherheit +15 · Kosten 1,5 Taler pro Tag", "cost": 1.5 },
+    "festtage": { "name": "Festtage", "desc": "Gesetzliche Feiertage für alle.", "fx": "Gemeinschaft +10 · Arbeit −5 %", "cost": 0 }
+  },
+  "provinces": { "count": { "klein": 9, "mittel": 14, "gross": 22 }, "colonyCost": { "nahrung": 40, "holz": 30, "werkzeug": 4 }, "colonists": 4, "incomePerProvince": 3 }
+}
