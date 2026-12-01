@@ -98,6 +98,7 @@ label { display: grid; gap: 4px; font-size: 13px; }
 .hint { color: var(--muted); font-size: 11px; }
 .row { display: flex; gap: 6px; }
 .row button { flex: none; }
+.quality { margin: 6px 0; }
 .foot { text-align: center; color: var(--muted); font-size: 11px; margin: 12px 0 0; }
 
 .saves-panel { width: 640px; }

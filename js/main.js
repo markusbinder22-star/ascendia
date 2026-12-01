@@ -38,7 +38,7 @@ async function boot() {
   app.features = data.features;
 
   try {
-    app.renderer = new IsoRenderer($('game'), app.biomes);
+    app.renderer = new IsoRenderer($('game'), app.biomes, { quality: getQuality() });
   } catch (e) {
     throw new Error('WebGL ist in diesem Browser nicht verfügbar. Bitte Chrome, Edge oder Firefox aktuell verwenden (Hardware-Beschleunigung an).');
   }
@@ -51,6 +51,7 @@ async function boot() {
   app.worker.onerror = (e) => fatal(new Error('Simulation abgestürzt: ' + (e.message || 'unbekannter Fehler')));
 
   bindUi();
+  $('in-quality').value = getQuality();
   store.requestPersist();
   $('in-seed').value = randomSeedText();
   $('loading').hidden = true;
@@ -73,6 +74,7 @@ function onWorkerMessage(e) {
       showTile(null);
       setSpeedUi(0);
       updateHud();
+      checkPerformance();
       if (app.pendingMilestone) {
         app.pendingMilestone = false;
         saveCurrent('milestone', `Neue Welt „${m.meta.seedText}“ – ${stageName(m.meta.stage)}`);
@@ -223,6 +225,11 @@ function bindUi() {
     if (f) importFile(f);
   };
   $('btn-export-current').onclick = exportCurrent;
+  $('in-quality').onchange = (e) => {
+    try { localStorage.setItem('ascendia.quality', e.target.value); } catch { /* egal */ }
+    app.renderer.setQuality(e.target.value);
+    toast(e.target.value === 'hoch' ? 'Grafik: Hoch' : 'Grafik: Einfach');
+  };
   $('btn-save-new').onclick = () => {
     const name = $('in-savename').value.trim() || defaultSaveName();
     $('in-savename').value = '';
@@ -274,6 +281,27 @@ function bindUi() {
     if (e.key === '3') setSpeed(10);
   });
   window.addEventListener('resize', () => updateMiniView());
+}
+
+function getQuality() {
+  try { return localStorage.getItem('ascendia.quality') || 'hoch'; } catch { return 'hoch'; }
+}
+
+let perfChecked = false;
+/** Einmal pro Sitzung: ruckelt es bei hoher Grafik, auf die einfache Stufe hinweisen. */
+function checkPerformance() {
+  if (perfChecked || app.renderer.quality !== 'hoch') return;
+  perfChecked = true;
+  const t = app.renderer.app.ticker;
+  let sum = 0, n = 0;
+  const sample = () => { sum += t.FPS; n++; };
+  setTimeout(() => {
+    t.add(sample);
+    setTimeout(() => {
+      t.remove(sample);
+      if (n && sum / n < 24) toast('Ruckelt es? Im Menü kannst du die Grafik auf „Einfach“ stellen.');
+    }, 3000);
+  }, 1500);
 }
 
 function quickSave() {

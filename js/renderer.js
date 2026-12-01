@@ -13,9 +13,22 @@ export const TW = 64;        // Kachelbreite
 export const TH = 32;        // Kachelhöhe
 export const HSCALE = 0.5;   // Pixel pro feiner Höhenstufe (0..255 -> max ~128 px)
 const CHUNK = 16;
-const BASE_PX = 22;          // Sockel unter der Karte (Diorama-Optik)
 
 const hex = (s) => parseInt(s.slice(1), 16);
+
+// Geländeart für die Bodenstruktur im Shader
+const KIND = { GRASS: 0, SAND: 1, ROCK: 2, SNOW: 3, WATER: 4, FOREST: 5, SWAMP: 6 };
+function kindOfBiome(b) {
+  switch (b) {
+    case B.DEEP: case B.OCEAN: case B.LAKE: case B.RIVER: return KIND.WATER;
+    case B.BEACH: case B.DESERT: return KIND.SAND;
+    case B.MOUNTAIN: case B.TUNDRA: return KIND.ROCK;
+    case B.SNOW: return KIND.SNOW;
+    case B.FOREST: case B.TAIGA: case B.JUNGLE: return KIND.FOREST;
+    case B.SWAMP: return KIND.SWAMP;
+    default: return KIND.GRASS;
+  }
+}
 
 function shade(c, f) {
   let r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
@@ -35,37 +48,154 @@ function mix(a, b, t) {
 }
 
 const VERT = `
-precision mediump float;
+precision highp float;
 attribute vec2 aVertexPosition;
-attribute vec3 aColor;
+attribute vec2 aWorld;
+attribute float aLight;
 uniform mat3 projectionMatrix;
 uniform mat3 translationMatrix;
-varying vec3 vColor;
+varying vec2 vW;
+varying float vLight;
 void main() {
-  vColor = aColor;
+  vW = aWorld;
+  vLight = aLight;
   gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0);
 }`;
+
+// Bodenstruktur pro Pixel: Jede Stelle gehört zu einer Kachel, deren Grenze per Rauschen
+// verschoben wird (natürliche, scharfe Übergänge). Dazu feine Muster je Geländeart
+// und bewegtes Wasser mit Küstenschaum.
 const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
-varying vec3 vColor;
-void main() { gl_FragColor = vec4(vColor, 1.0); }`;
+#endif
+varying vec2 vW;
+varying float vLight;
+uniform sampler2D uTiles;
+uniform vec2 uSize;
+uniform float uTime;
+uniform vec3 uOcean;
+
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.03 + 5.2) * 0.3 + noise(p * 4.01 + 9.7) * 0.2; }
+
+vec4 tileAt(vec2 t) {
+  if (t.x < 0.0 || t.y < 0.0 || t.x >= uSize.x || t.y >= uSize.y) return vec4(uOcean, 128.0 / 255.0);
+  return texture2D(uTiles, (t + 0.5) / uSize);
+}
+float kindOf(vec4 c) { return floor(c.a * 255.0 / 32.0 + 0.5); }
+
+void main() {
+  vec2 w = vW;
+  // ausgefranste Grenzen
+  vec2 warp = vec2(fbm(w * 1.3 + vec2(3.1, 7.7)), fbm(w * 1.3 + vec2(11.3, 1.9))) - 0.5;
+  warp = warp * 0.75 + (vec2(noise(w * 5.0), noise(w * 5.0 + 17.0)) - 0.5) * 0.22;
+#ifdef LOW
+  vec2 warpL = (vec2(noise(w * 1.3 + 3.1), noise(w * 1.3 + 11.3)) - 0.5) * 0.8;
+  vec4 tileL = tileAt(floor(w + warpL + 0.5));
+  float dl = kindOf(tileL) == 4.0 ? 0.97 + 0.04 * sin(w.x * 5.0 + uTime * 1.2) : 0.9 + 0.14 * noise(w * 6.0);
+  gl_FragColor = vec4(tileL.rgb * dl * vLight, 1.0);
+  return;
+#endif
+  vec4 tile = tileAt(floor(w + warp + 0.5));
+  float kind = kindOf(tile);
+  vec3 col = tile.rgb;
+  float d = 1.0;
+  // großflächige Farbschwankung, damit keine Fläche gleichförmig wirkt
+  float big = fbm(w * 0.35);
+  col *= 0.93 + 0.14 * big;
+
+  if (kind > 3.5 && kind < 4.5) {
+    // Wasser: Farbe weich aus den Nachbarn (Tiefe), Land-Anteil -> Schaum
+    vec2 b = w - 0.5;
+    vec2 f = fract(b);
+    vec2 i = floor(b);
+    vec4 t00 = tileAt(i), t10 = tileAt(i + vec2(1.0, 0.0)), t01 = tileAt(i + vec2(0.0, 1.0)), t11 = tileAt(i + vec2(1.0, 1.0));
+    float w00 = (1.0 - f.x) * (1.0 - f.y), w10 = f.x * (1.0 - f.y), w01 = (1.0 - f.x) * f.y, w11 = f.x * f.y;
+    float l00 = kindOf(t00) == 4.0 ? 0.0 : 1.0, l10 = kindOf(t10) == 4.0 ? 0.0 : 1.0;
+    float l01 = kindOf(t01) == 4.0 ? 0.0 : 1.0, l11 = kindOf(t11) == 4.0 ? 0.0 : 1.0;
+    vec3 wc = t00.rgb * w00 * (1.0 - l00) + t10.rgb * w10 * (1.0 - l10) + t01.rgb * w01 * (1.0 - l01) + t11.rgb * w11 * (1.0 - l11);
+    float ws = w00 * (1.0 - l00) + w10 * (1.0 - l10) + w01 * (1.0 - l01) + w11 * (1.0 - l11);
+    float land = w00 * l00 + w10 * l10 + w01 * l01 + w11 * l11;
+    if (ws > 0.001) col = wc / ws;
+    col = mix(col, col * 1.25 + vec3(0.02, 0.06, 0.06), land * 0.8); // flacher am Ufer
+    float wave = sin(w.x * 5.0 + uTime * 1.2 + fbm(w * 1.7) * 6.0) * sin(w.y * 4.3 - uTime * 0.9 + fbm(w * 2.1) * 5.0);
+    d = 0.96 + 0.05 * wave + 0.06 * (fbm(w * 3.0 + vec2(uTime * 0.08, uTime * 0.05)) - 0.5);
+    float foam = smoothstep(0.3, 0.75, land + 0.25 * sin(uTime * 1.6 + fbm(w * 3.0) * 8.0)) * smoothstep(0.35, 0.7, noise(w * 9.0 + uTime * 0.3));
+    col = mix(col, vec3(0.86, 0.93, 0.95), foam * 0.6);
+    float spark = step(0.975, noise(w * 16.0 + vec2(uTime * 0.7, uTime * 0.45)));
+    col += spark * 0.14;
+    gl_FragColor = vec4(col * d * mix(1.0, vLight, 0.4), 1.0);
+    return;
+  }
+
+  if (kind < 0.5) {
+    // Wiese: Flecken + feine Halme
+    d = 0.88 + 0.2 * fbm(w * 7.0);
+    d *= 0.93 + 0.1 * noise(w * 38.0);
+    col = mix(col, col * vec3(1.08, 1.12, 0.85), smoothstep(0.62, 0.8, fbm(w * 2.4 + 40.0)) * 0.6);
+  } else if (kind < 1.5) {
+    // Sand: Rippel + Körnung
+    d = 0.96 + 0.05 * sin((w.x * 0.8 + w.y) * 16.0 + fbm(w * 2.5) * 7.0);
+    d *= 0.94 + 0.1 * noise(w * 45.0);
+  } else if (kind < 2.5) {
+    // Fels: grobe Platten und Risse
+    float r = fbm(w * 5.0);
+    d = 0.78 + 0.38 * r;
+    float crack = abs(fbm(w * 3.2 + 7.0) - 0.5);
+    d *= 1.0 - 0.3 * smoothstep(0.035, 0.0, crack);
+    d *= 0.94 + 0.1 * noise(w * 30.0);
+  } else if (kind < 3.5) {
+    // Schnee: leichte Verwehungen, bläuliche Schatten
+    // Schnee: Verwehungen, bläuliche Schatten, an Hängen schaut Fels durch
+    d = 0.9 + 0.14 * fbm(w * 4.0);
+    d *= 0.97 + 0.05 * noise(w * 30.0);
+    col = mix(col, col * vec3(0.82, 0.9, 1.05), clamp((1.05 - vLight) * 1.6, 0.0, 0.7));
+    float rocky = smoothstep(0.55, 0.75, fbm(w * 3.5 + 21.0) + (1.0 - vLight) * 0.6);
+    col = mix(col, vec3(0.5, 0.48, 0.45) * (0.8 + 0.4 * fbm(w * 6.0)), rocky * 0.85);
+  } else if (kind < 5.5) {
+    // Waldboden: dunkel, fleckig (Laub, Moos)
+    d = 0.78 + 0.3 * fbm(w * 6.0);
+    d *= 0.9 + 0.15 * noise(w * 28.0);
+  } else {
+    // Sumpf: Wasserlachen im Boden
+    d = 0.85 + 0.2 * fbm(w * 5.0);
+    float pool = smoothstep(0.62, 0.68, fbm(w * 2.2 + 3.0));
+    col = mix(col, vec3(0.22, 0.36, 0.38), pool * 0.7);
+  }
+  gl_FragColor = vec4(col * d * vLight, 1.0);
+}`;
 
 // Licht von links oben (Welt: -x, etwas -y, schräg von oben)
 const L = (() => { const v = [-0.75, -0.35, 0.8]; const n = Math.hypot(...v); return v.map((c) => c / n); })();
 
 export class IsoRenderer {
-  constructor(host, biomes) {
+  constructor(host, biomes, opts = {}) {
     this.host = host;
+    this.quality = opts.quality === 'einfach' ? 'einfach' : 'hoch';
     this.biomeColor = biomes.map((b) => hex(b.color));
     this.app = new PIXI.Application({
       resizeTo: host,
-      backgroundColor: 0x0f1a24,
+      backgroundColor: 0x1d4e7a,
       antialias: true,
       autoDensity: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      resolution: this._resolution(),
     });
     host.appendChild(this.app.view);
-    this.shader = PIXI.Shader.from(VERT, FRAG);
+    this.tileTex = null;
+    this.shader = this._makeShader();
     this.camera = new PIXI.Container();
     this.terrain = new PIXI.Container();
     this.overlay = new PIXI.Graphics();
@@ -79,7 +209,30 @@ export class IsoRenderer {
     this.onSelect = null;
     this.onCameraChange = null;
     this._bindInput();
-    this.app.ticker.add(() => this._update());
+    this.app.ticker.add(() => { this.shader.uniforms.uTime = (performance.now() / 1000) % 3600; this._update(); });
+  }
+
+  _resolution() {
+    return this.quality === 'einfach' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  }
+
+  _makeShader() {
+    const old = this.shader?.uniforms;
+    return PIXI.Shader.from(VERT, (this.quality === 'einfach' ? '#define LOW\n' : '') + FRAG, {
+      uTiles: old?.uTiles ?? PIXI.Texture.WHITE,
+      uSize: old?.uSize ?? [1, 1],
+      uTime: 0,
+      uOcean: old?.uOcean ?? [0.11, 0.3, 0.48],
+    });
+  }
+
+  /** Grafikqualität live umschalten: 'hoch' (Bodenstruktur, Wellen, Schaum) oder 'einfach'. */
+  setQuality(q) {
+    this.quality = q === 'einfach' ? 'einfach' : 'hoch';
+    this.shader = this._makeShader();
+    for (const c of this.terrain.children) if (c instanceof PIXI.Mesh) c.shader = this.shader;
+    this.app.renderer.resolution = this._resolution();
+    this.app.renderer.resize(this.app.screen.width, this.app.screen.height);
   }
 
   // ---------- Koordinaten ----------
@@ -134,6 +287,7 @@ export class IsoRenderer {
     this.world = world;
     this.terrain.removeChildren().forEach((c) => c.destroy({ children: true }));
     this._prepare();
+    this.terrain.addChild(this._buildOceanPlane());
     const cw = Math.ceil(world.w / CHUNK), ch = Math.ceil(world.h / CHUNK);
     const order = [];
     for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) order.push([cx, cy]);
@@ -147,47 +301,46 @@ export class IsoRenderer {
       g.cullable = true;
       this.terrain.addChild(g);
     }
-    const skirt = new PIXI.Graphics();
-    this._drawSkirt(skirt);
-    this.terrain.addChild(skirt);
     this.hover = null;
     this.selected = null;
     this._drawOverlay();
   }
 
-  /** Eckhöhen, Eckfarben, Licht vorberechnen. */
+  /** Eckhöhen, Licht und Kachel-Textur vorberechnen. */
   _prepare() {
     const w = this.world, W = w.w, H = w.h;
     const CW = W + 1;
     const isSea = (b) => b === B.DEEP || b === B.OCEAN;
-    // Kachelfarben mit leichter Variation
-    const tileCol = new Uint32Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      tileCol[i] = shade(this.biomeColor[w.biome[i]], 0.95 + hash2(x, y, 7) * 0.1);
+    // Kachel-Daten als Textur: RGB = Biomfarbe, A = Geländeart
+    const data = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      const c = this.biomeColor[w.biome[i]];
+      data[i * 4] = (c >> 16) & 255; data[i * 4 + 1] = (c >> 8) & 255; data[i * 4 + 2] = c & 255;
+      data[i * 4 + 3] = kindOfBiome(w.biome[i]) * 32;
     }
+    if (this.tileTex) this.tileTex.destroy(true);
+    this.tileTex = PIXI.Texture.fromBuffer(data, W, H, {
+      scaleMode: PIXI.SCALE_MODES.NEAREST, mipmap: PIXI.MIPMAP_MODES.OFF, wrapMode: PIXI.WRAP_MODES.CLAMP,
+    });
+    this.shader.uniforms.uTiles = this.tileTex;
+    this.shader.uniforms.uSize = [W, H];
+    const oc = this.biomeColor[B.DEEP];
+    this.shader.uniforms.uOcean = [((oc >> 16) & 255) / 255, ((oc >> 8) & 255) / 255, (oc & 255) / 255];
+
     // Eckhöhen: Mittel der angrenzenden Kacheln, am Meer exakt Meeresspiegel
     const cornerH = new Float32Array(CW * (H + 1));
-    const cornerCol = new Uint32Array(CW * (H + 1));
     for (let cy = 0; cy <= H; cy++) for (let cx = 0; cx <= W; cx++) {
       let hs = 0, n = 0, sea = false;
-      let r = 0, g = 0, b = 0, wsum = 0;
       for (const [tx, ty] of [[cx - 1, cy - 1], [cx, cy - 1], [cx - 1, cy], [cx, cy]]) {
-        if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+        if (tx < 0 || ty < 0 || tx >= W || ty >= H) { sea = true; continue; }
         const i = ty * W + tx;
-        const bio = w.biome[i];
-        if (isSea(bio)) sea = true;
+        if (isSea(w.biome[i])) sea = true;
         hs += w.height[i]; n++;
-        const c = tileCol[i];
-        const wt = (bio === B.RIVER || bio === B.LAKE) ? 1.7 : 1;
-        r += ((c >> 16) & 255) * wt; g += ((c >> 8) & 255) * wt; b += (c & 255) * wt; wsum += wt;
       }
-      const k = cy * CW + cx;
-      cornerH[k] = sea ? 0 : (n ? hs / n : 0) * HSCALE;
-      cornerCol[k] = wsum ? ((Math.round(r / wsum) << 16) | (Math.round(g / wsum) << 8) | Math.round(b / wsum)) : 0;
+      cornerH[cy * CW + cx] = sea ? 0 : (n ? hs / n : 0) * HSCALE;
     }
     this.cornerH = cornerH;
-    // Mittelpunkt: zwischen eigener Höhe und Ecken (weich, aber Kachel-Charakter bleibt)
+    // Mittelpunkt: zwischen eigener Höhe und Ecken
     const centerH = new Float32Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -196,40 +349,23 @@ export class IsoRenderer {
       centerH[i] = avg * 0.6 + w.height[i] * HSCALE * 0.4;
     }
     this.centerH = centerH;
-    // Licht pro Ecke aus Höhengradient
+    // Licht aus dem Höhengradient
     const lightAt = (gx, gy) => {
-      // Normalenvektor der Fläche; Abstand zweier Ecken ~ 1 Kachel ~ 40 px
       const nx = -gx / 26, ny = -gy / 26, nz = 1;
       const len = Math.hypot(nx, ny, nz);
       const d = (nx * L[0] + ny * L[1] + nz * L[2]) / len;
       return Math.max(0.5, Math.min(1.35, d / L[2]));
     };
     const ch = (cx, cy) => cornerH[Math.max(0, Math.min(H, cy)) * CW + Math.max(0, Math.min(W, cx))];
-    this.cornerRGB = new Float32Array(CW * (H + 1) * 3);
+    this.cornerLight = new Float32Array(CW * (H + 1));
     for (let cy = 0; cy <= H; cy++) for (let cx = 0; cx <= W; cx++) {
-      const k = cy * CW + cx;
-      const gx = ch(cx + 1, cy) - ch(cx - 1, cy);
-      const gy = ch(cx, cy + 1) - ch(cx, cy - 1);
-      const c = shade(cornerCol[k], lightAt(gx, gy) * (0.95 + hash2(cx, cy, 91) * 0.1));
-      this.cornerRGB[k * 3] = ((c >> 16) & 255) / 255;
-      this.cornerRGB[k * 3 + 1] = ((c >> 8) & 255) / 255;
-      this.cornerRGB[k * 3 + 2] = (c & 255) / 255;
+      this.cornerLight[cy * CW + cx] = lightAt(ch(cx + 1, cy) - ch(cx - 1, cy), ch(cx, cy + 1) - ch(cx, cy - 1));
     }
-    this.centerRGB = new Float32Array(W * H * 3);
+    this.centerLight = new Float32Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x;
       const gx = (ch(x + 1, y) + ch(x + 1, y + 1)) - (ch(x, y) + ch(x, y + 1));
       const gy = (ch(x, y + 1) + ch(x + 1, y + 1)) - (ch(x, y) + ch(x + 1, y));
-      let c = tileCol[i];
-      // Mitte etwas zur Eckmischung hin ziehen, damit keine harten Rauten sichtbar sind
-      const k = y * CW + x;
-      const avgCorner = mix(mix(cornerCol[k], cornerCol[k + 1], 0.5), mix(cornerCol[k + CW], cornerCol[k + CW + 1], 0.5), 0.5);
-      const bio = w.biome[i];
-      c = mix(c, avgCorner, bio === B.RIVER || bio === B.LAKE ? 0.1 : 0.2);
-      c = shade(c, lightAt(gx, gy));
-      this.centerRGB[i * 3] = ((c >> 16) & 255) / 255;
-      this.centerRGB[i * 3 + 1] = ((c >> 8) & 255) / 255;
-      this.centerRGB[i * 3 + 2] = (c & 255) / 255;
+      this.centerLight[y * W + x] = lightAt(gx, gy);
     }
   }
 
@@ -239,37 +375,52 @@ export class IsoRenderer {
     const x1 = Math.min(w.w, x0 + CHUNK), y1 = Math.min(w.h, y0 + CHUNK);
     const nTiles = (x1 - x0) * (y1 - y0);
     const pos = new Float32Array(nTiles * 5 * 2);
-    const col = new Float32Array(nTiles * 5 * 3);
+    const wld = new Float32Array(nTiles * 5 * 2);
+    const lig = new Float32Array(nTiles * 5);
     const idx = new Uint16Array(nTiles * 12);
     let v = 0, t = 0;
-    const put = (sx, sy, rgb, o) => {
-      pos[v * 2] = sx; pos[v * 2 + 1] = sy;
-      col[v * 3] = rgb[o]; col[v * 3 + 1] = rgb[o + 1]; col[v * 3 + 2] = rgb[o + 2];
+    const put = (p, wx, wy, l) => {
+      pos[v * 2] = p.x; pos[v * 2 + 1] = p.y;
+      wld[v * 2] = wx; wld[v * 2 + 1] = wy;
+      lig[v] = l;
       return v++;
     };
-    // Malreihenfolge: hintere Diagonalen zuerst
     for (let s = x0 + y0; s <= x1 - 1 + y1 - 1; s++) {
       for (let x = x0; x < x1; x++) {
         const y = s - x;
         if (y < y0 || y >= y1) continue;
         const i = y * w.w + x;
-        const top = this.cornerToScreen(x, y), right = this.cornerToScreen(x + 1, y);
-        const bottom = this.cornerToScreen(x + 1, y + 1), left = this.cornerToScreen(x, y + 1);
-        const c = this.tileToScreen(x, y, this.centerH[i]);
-        const vT = put(top.x, top.y, this.cornerRGB, (y * CW + x) * 3);
-        const vR = put(right.x, right.y, this.cornerRGB, (y * CW + x + 1) * 3);
-        const vB = put(bottom.x, bottom.y, this.cornerRGB, ((y + 1) * CW + x + 1) * 3);
-        const vL = put(left.x, left.y, this.cornerRGB, ((y + 1) * CW + x) * 3);
-        const vC = put(c.x, c.y, this.centerRGB, i * 3);
-        // 4 Dreiecke, hinten zuerst
+        const vT = put(this.cornerToScreen(x, y), x - 0.5, y - 0.5, this.cornerLight[y * CW + x]);
+        const vR = put(this.cornerToScreen(x + 1, y), x + 0.5, y - 0.5, this.cornerLight[y * CW + x + 1]);
+        const vB = put(this.cornerToScreen(x + 1, y + 1), x + 0.5, y + 0.5, this.cornerLight[(y + 1) * CW + x + 1]);
+        const vL = put(this.cornerToScreen(x, y + 1), x - 0.5, y + 0.5, this.cornerLight[(y + 1) * CW + x]);
+        const vC = put(this.tileToScreen(x, y, this.centerH[i]), x, y, this.centerLight[i]);
         idx.set([vT, vR, vC, vL, vT, vC, vR, vB, vC, vB, vL, vC], t);
         t += 12;
       }
     }
     const geom = new PIXI.Geometry()
       .addAttribute('aVertexPosition', pos, 2)
-      .addAttribute('aColor', col, 3)
+      .addAttribute('aWorld', wld, 2)
+      .addAttribute('aLight', lig, 1)
       .addIndex(idx);
+    return new PIXI.Mesh(geom, this.shader);
+  }
+
+  /** Meer rund um die Karte, damit kein leerer Rand sichtbar ist. */
+  _buildOceanPlane() {
+    const w = this.world, P = Math.max(w.w, w.h) * 2;
+    const c = [[-P, -P], [w.w + P, -P], [w.w + P, w.h + P], [-P, w.h + P]];
+    const pos = [], wld = [];
+    for (const [x, y] of c) {
+      const p = this.tileToScreen(x - 0.5, y - 0.5, 0);
+      pos.push(p.x, p.y); wld.push(x - 0.5, y - 0.5);
+    }
+    const geom = new PIXI.Geometry()
+      .addAttribute('aVertexPosition', new Float32Array(pos), 2)
+      .addAttribute('aWorld', new Float32Array(wld), 2)
+      .addAttribute('aLight', new Float32Array([1, 1, 1, 1]), 1)
+      .addIndex(new Uint16Array([0, 1, 2, 0, 2, 3]));
     return new PIXI.Mesh(geom, this.shader);
   }
 
@@ -285,27 +436,6 @@ export class IsoRenderer {
         if (!w.feature[i]) continue;
         this._drawFeature(g, x, y, this.tileToScreen(x, y, this.centerH[i]), w.feature[i]);
       }
-    }
-  }
-
-  /** Sockel an den vorderen Kartenrändern. */
-  _drawSkirt(g) {
-    const w = this.world, W = w.w, H = w.h;
-    const side = (a, b, ta, tb, color) => {
-      g.beginFill(color);
-      g.drawPolygon([a.x, a.y, b.x, b.y, b.x, tb, a.x, ta]);
-      g.endFill();
-    };
-    const baseY = (cx, cy) => (cx + cy - 1) * (TH / 2) + BASE_PX;
-    for (let y = 0; y < H; y++) { // rechte Vorderkante (x = W)
-      const a = this.cornerToScreen(W, y), b = this.cornerToScreen(W, y + 1);
-      const sea = w.biome[y * W + W - 1] <= B.OCEAN;
-      side(a, b, baseY(W, y), baseY(W, y + 1), sea ? 0x1d4060 : 0x6a4c31);
-    }
-    for (let x = 0; x < W; x++) { // linke Vorderkante (y = H)
-      const a = this.cornerToScreen(x, H), b = this.cornerToScreen(x + 1, H);
-      const sea = w.biome[(H - 1) * W + x] <= B.OCEAN;
-      side(a, b, baseY(x, H), baseY(x + 1, H), sea ? 0x173651 : 0x553c27);
     }
   }
 

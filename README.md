@@ -7,7 +7,7 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 ## Stand: Phase 0 – Fundament
 
 - Prozedural generierte isometrische Welt (Seed: gleiche Seed = gleiche Welt), 3 Kartengrößen
-- Weiche Hügel und Täler (Eckhöhen pro Feld, Hang-Schattierung, fließende Biom-Übergänge), Küsten, Flüsse, Seen und 17 Biome mit Fruchtbarkeit und Ressourcen
+- Weiche Hügel und Täler (Eckhöhen pro Feld, Hang-Schattierung), Bodenstruktur pro Pixel (Gras, Sand, Fels, Schnee, Waldboden, Sumpf), natürlich ausgefranste Geländegrenzen, bewegtes Wasser mit Küstenschaum, Meer rund um die Insel, Grafikstufe Hoch/Einfach im Menü, Küsten, Flüsse, Seen und 17 Biome mit Fruchtbarkeit und Ressourcen
 - Bäume, Felsen, Schilf usw. prozedural gezeichnet (keine fremden Grafiken)
 - Kamera: Ziehen, Mausrad/Pinch-Zoom, WASD/Pfeiltasten, Minimap zum Springen
 - Feld-Info per Hover/Klick
