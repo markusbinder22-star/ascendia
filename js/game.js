@@ -4,6 +4,7 @@
 import { B, F, FLAG_RIVER } from './worldgen.js';
 import { PathFinder } from './path.js';
 import { DAYS_PER_YEAR } from './state.js';
+import * as V from './village.js';
 
 export const STEP = 0.1; // Spielstunden pro Rechenschritt
 const SEASON_TEMP = [12, 22, 9, -3];
@@ -17,7 +18,8 @@ let events = [];
 let dirtyBuildings = false;
 let tileChanges = [];
 
-export function setData(data, biomes) { D = data; BIOMES = biomes; }
+export function setData(data, biomes) { D = data; BIOMES = biomes; V.setVillageData(data); }
+export function markBuildingsDirty() { dirtyBuildings = true; }
 
 const rnd = Math.random;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -30,7 +32,7 @@ function finder(state) {
 
 // ---------- Schwierigkeit ----------
 export const DIFFS = ['leicht', 'normal', 'schwer'];
-function DF(s) { return D.difficulty[s.game?.diff] ?? D.difficulty.normal; }
+export function DF(s) { return D.difficulty[s.game?.diff] ?? D.difficulty.normal; }
 
 // ---------- Zeit ----------
 export const absHours = (t) => ((t.year - 1) * DAYS_PER_YEAR + t.day) * 24 + (t.hour ?? 8);
@@ -108,6 +110,11 @@ function capOf(s, i, res) {
       if (f === F.REED) return 10;
       if (b === B.GRASS || b === B.STEPPE || b === B.SAVANNA || b === B.SWAMP) return f ? 0 : 5;
       return 0;
+    case 'kraeuter':
+      if (f === F.BUSH) return 2;
+      if (!f && (b === B.FOREST || b === B.SWAMP || b === B.JUNGLE || b === B.TAIGA)) return 3;
+      if (!f && (b === B.GRASS || b === B.HILLS)) return 1.5;
+      return 0;
     case 'wasser': return isFresh(b) ? 999 : 0;
     case 'fischen': return isWaterB(b) && b !== B.DEEP ? 999 : 0;
     default: return 0;
@@ -142,7 +149,7 @@ function regrowDaily(s) {
   const rate = season === 3 ? 0 : season === 0 ? 0.08 : 0.06;
   for (const k of Object.keys(g.res)) {
     const r = g.res[k];
-    for (const res of ['nahrung', 'fasern']) {
+    for (const res of ['nahrung', 'fasern', 'kraeuter']) {
       if (r[res]) { r[res] = Math.max(0, r[res] - capOf(s, +k, res) * rate - 0.2); if (r[res] < 0.01) delete r[res]; }
     }
     if (Object.keys(r).length <= 1) delete g.res[k];
@@ -162,7 +169,7 @@ function regrowDaily(s) {
 export function setupGame(s) {
   const w = s.world;
   s.time.hour ??= 8;
-  if (s.game) { s.game.diff ??= 'normal'; return; }
+  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); return; }
   const diff = DIFFS.includes(s.settings?.diff) ? s.settings.diff : 'normal';
   const st = w.start;
   const camp = { x: st.x, y: st.y };
@@ -194,6 +201,7 @@ export function setupGame(s) {
   const p = newPerson(s, camp.x + 1, camp.y, true);
   p.job = 'frei';
   g.people.push(p);
+  V.ensureVillage(s);
   spawnAnimals(s, true);
   updateAttract(s);
   tileChanges = [];
@@ -220,7 +228,7 @@ function plantStartBushes(s, want) {
   }
 }
 
-function newPerson(s, x, y, player) {
+export function newPerson(s, x, y, player) {
   const g = s.game;
   const used = new Set(g.people.map((p) => p.name));
   const free = D.names.filter((n) => !used.has(n));
@@ -232,7 +240,8 @@ function newPerson(s, x, y, player) {
     needs: { hunger: 80, thirst: 80, warmth: 90, energy: 90 },
     health: 100, mood: 70, lowMood: 0,
     job: 'auto', pref: null, task: null, path: null, carry: null,
-    skill: { sammeln: sk(), jagen: sk(), bauen: sk() },
+    skill: { sammeln: sk(), jagen: sk(), bauen: sk(), handwerk: sk() },
+    edu: 0,
     age: 16 + Math.floor(rnd() * 22),
     look: { skin: Math.floor(rnd() * 4), hair: Math.floor(rnd() * 5), cloth: Math.floor(rnd() * 4) },
   };
@@ -282,7 +291,7 @@ export function advance(s, hours) {
       if (s.time.day % 10 === 0) pushEvent('autosave');
     }
     if (Math.floor(prevHour) !== Math.floor(s.time.hour)) hourly(s);
-    for (const p of g.people) updatePerson(s, p, STEP);
+    for (const p of g.people) if (p.status !== 'gone') updatePerson(s, p, STEP);
     for (const a of g.animals) updateAnimal(s, a, STEP * D.balance.actionSpeed);
     g.people = g.people.filter((p) => p.status !== 'gone');
     g.animals = g.animals.filter((a) => !a.dead);
@@ -296,7 +305,7 @@ export function takeEvents() {
 }
 export function takeTileChanges() { const t = tileChanges; tileChanges = []; return t; }
 export function takeBuildingsDirty() { const d = dirtyBuildings; dirtyBuildings = false; return d; }
-function pushEvent(k, text, extra) { events.push({ k, text, ...extra }); }
+export function pushEvent(k, text, extra) { events.push({ k, text, ...extra }); }
 
 function hourly(s) {
   const g = s.game;
@@ -324,13 +333,15 @@ function hourly(s) {
   // Wölfe/Füchse nachts: ohne Feuer und Hecke verschwindet manchmal Nahrung
   if (isNight(s.time.hour) && g.stock.nahrung > 3) {
     const safety = g.attract.parts.sicherheit ?? 0;
-    if (rnd() < 0.012 * DF(s).fox * (1 - safety / 20)) {
+    const guards = g.people.filter((p) => p.task?.k === 'patrol').length;
+    if (rnd() < 0.012 * DF(s).fox * (1 - safety / 20) / (1 + guards)) {
       const lost = Math.min(g.stock.nahrung, 2 + Math.floor(rnd() * 4));
       g.stock.nahrung -= lost;
       pushEvent('toast', `Ein Fuchs hat nachts ${lost} Nahrung gestohlen. Feuer und Dornenhecke schützen.`);
     }
   }
   updateAttract(s);
+  V.hourly(s);
   if (h >= 7 && h <= 17) maybeWanderer(s);
   if (h % 3 === 0) tips(s);
 }
@@ -359,6 +370,7 @@ function daily(s) {
   if (s.time.day % 30 === 0) pushEvent('season', null);
   // Tiere nachwachsen
   if (g.animals.length < animalCap(s)) spawnAnimals(s, false);
+  V.daily(s);
   // Stufen
   checkStage(s);
 }
@@ -391,8 +403,8 @@ export function temperature(s, x, y) {
 }
 
 // ---------- Lager, Vorrat, Gebäude ----------
-function capacity(s) {
-  const cap = { nahrung: 0, wasser: 0, holz: 999, stein: 999, fasern: 999, felle: 999 };
+export function capacity(s) {
+  const cap = V.addBaseCaps({ nahrung: 0, wasser: 0, holz: 999, stein: 999, fasern: 999, felle: 999 });
   for (const b of s.game.buildings) {
     if (!b.done) continue;
     const st = D.buildings[b.type]?.storage;
@@ -404,8 +416,8 @@ function clampStock(s) {
   const cap = capacity(s), st = s.game.stock;
   for (const k of Object.keys(st)) st[k] = clamp(st[k], 0, cap[k] ?? 999);
 }
-function members(s) { return s.game.people.filter((p) => p.status === 'member'); }
-function beds(s) {
+export function members(s) { return s.game.people.filter((p) => p.status === 'member'); }
+export function beds(s) {
   let n = 0;
   for (const b of s.game.buildings) if (b.done) n += D.buildings[b.type]?.beds ?? 0;
   return n;
@@ -415,12 +427,13 @@ function fires(s) { return s.game.buildings.filter((b) => b.type === 'feuerstell
 function dropPoints(s) { return s.game.buildings.filter((b) => b.done && (b.type === 'lagerplatz' || D.buildings[b.type]?.dropoff)); }
 function freshNearCamp(s) {
   const g = s.game;
+  if (g.buildings.some((b) => b.done && D.buildings[b.type]?.well)) return true;
   return nearest(s, g.camp.x, g.camp.y, 6, (i) => isFresh(biomeAt(s, i))) >= 0;
 }
 
-function foodDays(s) {
+export function foodDays(s) {
   const n = Math.max(1, members(s).length);
-  return s.game.stock.nahrung / (n * (24 * D.balance.hungerPerHour) / D.balance.foodPerMeal);
+  return V.edibleUnits(s) / (n * (24 * D.balance.hungerPerHour) / D.balance.foodPerMeal);
 }
 function waterDays(s) {
   const n = Math.max(1, members(s).length);
@@ -438,7 +451,9 @@ function updateAttract(s) {
   parts.sicherheit = clamp((fires(s).length ? 7 : 0) + Math.min(n, 4) * 1.5 + hedges * 5, 0, 20);
   const fr = fires(s);
   parts.feuer = fr.length ? clamp(10 + Math.min(10, g.stock.holz / 1.2), 0, 20) : 0;
-  const total = Object.values(parts).reduce((a, b) => a + b, 0);
+  V.attractExtra(s, parts);
+  const nParts = Object.keys(parts).length;
+  const total = Object.values(parts).reduce((a, b) => a + b, 0) * 5 / nParts;
   g.attract = { total: Math.round(total), parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
 }
 
@@ -454,8 +469,9 @@ function maybeWanderer(s) {
     return;
   }
   // je attraktiver, desto häufiger
-  const gapDays = (3 + rnd() * 4) * (60 / Math.max(40, g.attract.total));
+  const gapDays = (3 + rnd() * 4) * (60 / Math.max(40, g.attract.total)) / (1 + members(s).length / 20);
   g.nextWanderer = now + gapDays * 24;
+  const grp = V.wandererGroup(s);
   // Startpunkt in 16–26 Feldern Entfernung, begehbar und erreichbar
   const P = finder(s);
   for (let tries = 0; tries < 30; tries++) {
@@ -466,15 +482,26 @@ function maybeWanderer(s) {
     if (!P.passable(i) || isWaterB(biomeAt(s, i))) continue;
     const path = P.find(x, y, g.camp.x, g.camp.y);
     if (!path) continue;
-    const p = newPerson(s, x, y, false);
-    p.status = 'wanderer';
-    p.job = 'auto';
-    p.needs = { hunger: 45 + rnd() * 20, thirst: 50 + rnd() * 20, warmth: 70, energy: 60 };
-    p.task = { k: 'arrive' };
-    p.path = path;
-    p.act = 'Kommt näher';
-    g.people.push(p);
-    pushEvent('wanderer', `${p.name} wandert auf dein Lager zu.`, { pid: p.id });
+    const names = [];
+    let first = null;
+    for (let k = 0; k < grp.size; k++) {
+      const p = newPerson(s, x, y, false);
+      p.status = 'wanderer';
+      p.job = 'auto';
+      p.needs = { hunger: 45 + rnd() * 20, thirst: 50 + rnd() * 20, warmth: 70, energy: 60 };
+      p.task = { k: 'arrive', grp: first?.id ?? null };
+      p.path = path.slice();
+      p.act = 'Kommt näher';
+      if (grp.kind === 'familie' && k === grp.size - 1 && grp.size >= 3) { p.child = true; p.age = 4 + Math.floor(rnd() * 6); p.born = absHours(s.time) - 24 * 60; p.job = 'frei'; }
+      if (grp.kind === 'handwerker' && !k) p.skill.handwerk = +(1.15 + rnd() * 0.3).toFixed(2);
+      if (grp.kind === 'gelehrter' && !k) p.edu = 40 + Math.floor(rnd() * 30);
+      if (grp.kind === 'haendler' && !k) p.coins = 30 + Math.floor(rnd() * 30);
+      first ??= p;
+      names.push(p.name);
+      g.people.push(p);
+    }
+    const label = { familie: grp.size > 1 ? 'Eine Familie' : 'Ein Wanderer', handwerker: 'Handwerker', haendler: 'Ein Händler', gelehrter: 'Eine Gelehrte / ein Gelehrter', wanderer: '' }[grp.kind];
+    pushEvent('wanderer', grp.size > 1 || grp.kind !== 'wanderer' ? `${label} (${names.join(', ')}) ${grp.size > 1 ? 'ziehen' : 'zieht'} auf euer Lager zu.` : `${names[0]} wandert auf dein Lager zu.`, { pid: first.id });
     return;
   }
 }
@@ -487,6 +514,7 @@ function evaluateWanderer(s, p) {
   if (g.stock.nahrung < needFood) reasons.push(`zu wenig Nahrung (braucht ${Math.ceil(needFood)} für 3 Tage, ihr habt ${Math.floor(g.stock.nahrung)})`);
   if (!freshNearCamp(s) && g.stock.wasser < n * 2) reasons.push('kein Wasser in der Nähe und zu wenig Vorrat');
   if (seasonIdx(s.time) === 3 && beds(s) < n) reasons.push('im Winter ohne Schlafplatz');
+  if (V.stageAt(s, 'stamm') && g.sat.total < 35) reasons.push(`die Leute hier wirken unzufrieden (Zufriedenheit ${g.sat.total})`);
   if (!reasons.length) {
     p.status = 'member';
     p.task = null; p.path = null;
@@ -531,9 +559,11 @@ function checkStage(s) {
     if (ok) g.stammDays++; else g.stammDays = 0;
     if (g.stammDays >= D.balance.stammDays) {
       s.stage = 'stamm';
-      pushEvent('stage', `Aus deiner Sippe ist ein Stamm geworden: ${n} Menschen, dauerhaft versorgt. Phase 1 geschafft!`, { stage: 'stamm' });
+      pushEvent('stage', `Aus deiner Sippe ist ein Stamm geworden: ${n} Menschen, dauerhaft versorgt. Jetzt geht es Richtung Dorf: Ackerbau entdecken, Felder anlegen, einen Versammlungsplatz bauen.`, { stage: 'stamm' });
     }
+    return;
   }
+  V.stageCheck(s);
 }
 
 // ---------- Personen ----------
@@ -560,7 +590,8 @@ function updatePerson(s, p, dt) {
     let loss = (12 - T) * 0.2;
     if (p.anim === 'walk' || p.anim === 'work') loss *= 0.6; // Bewegung hält warm
     if (sleeping) loss *= p.task.bed ? 1 - (p.task.shelter ?? 0.5) : 0.75;
-    if (g.stock.felle >= members(s).length && g.stock.felle > 0) loss *= 0.6;
+    if ((g.stock.kleidung ?? 0) >= members(s).length * 0.5 && g.stock.kleidung >= 1) loss *= 0.5;
+    else if (g.stock.felle >= members(s).length && g.stock.felle > 0) loss *= 0.6;
     if (g.weather.kind === 'regen' || g.weather.kind === 'sturm' || g.weather.kind === 'schnee') loss *= sleeping && p.task.bed ? 1 : 1.3;
     n.warmth -= loss * dt * df.cold;
   }
@@ -570,13 +601,15 @@ function updatePerson(s, p, dt) {
   const isMember = p.status === 'member';
   if (n.hunger < 55) {
     const cooked = fires(s).length ? 1.25 : 1;
-    if (isMember && g.stock.nahrung >= 1) { g.stock.nahrung -= 1; n.hunger += B_.foodPerMeal * cooked; }
+    const fv = isMember ? V.eatFromStock(s, p) : 0;
+    if (fv) n.hunger += B_.foodPerMeal * cooked * fv;
     else if (p.carry?.res === 'nahrung' && p.carry.amt >= 1) { p.carry.amt -= 1; n.hunger += B_.foodPerMeal; }
   }
   if (n.thirst < 60) {
     const here = tileIdx(s, p.x, p.y);
     if (nearest(s, p.x, p.y, 1, (i) => isFresh(biomeAt(s, i))) >= 0 || isFresh(biomeAt(s, here))) n.thirst = 100;
-    else if (isMember && g.stock.wasser >= 1) { g.stock.wasser -= 1; n.thirst += B_.waterPerDrink; }
+    else if (isMember && g.buildings.some((b) => b.done && D.buildings[b.type]?.well && dist(p, b) < 14)) n.thirst = 100;
+    else if (isMember && g.stock.wasser >= 1) { g.stock.wasser -= 1; V.usedRes(s, 'wasser', 1); n.thirst += B_.waterPerDrink; }
     else if (p.carry?.res === 'wasser' && p.carry.amt >= 1) { p.carry.amt -= 1; n.thirst += B_.waterPerDrink; }
   }
   n.hunger = Math.min(100, n.hunger); n.thirst = Math.min(100, n.thirst);
@@ -586,13 +619,17 @@ function updatePerson(s, p, dt) {
   for (const k of ['hunger', 'thirst', 'warmth', 'energy']) if (n[k] <= 0) zero++;
   if (zero) p.health -= 2 * zero * dt;
   else if (Math.min(n.hunger, n.thirst, n.warmth, n.energy) > 35) p.health += 1 * dt;
+  if (p.sick && !zero) p.health -= 1 * dt; // keine Erholung während der Krankheit
   p.health = clamp(p.health, 0, 100);
-  p.mood = Math.round(clamp(avgNeeds(p) * 0.6 + g.attract.total * 0.25 + p.health * 0.15, 0, 100));
+  if (p.sick && V.sickTick(s, p, dt)) return;
+  const vm = V.personMood(s, p, avgNeeds(p));
+  p.mood = vm ?? Math.round(clamp(avgNeeds(p) * 0.6 + g.attract.total * 0.25 + p.health * 0.15, 0, 100));
 
   if (p.health <= 0) { collapse(s, p); return; }
+  if (g.econ && isMember) V.payWages(s, p, dt);
 
   // Unzufriedene ziehen weiter (nicht du selbst)
-  if (isMember && !p.player) {
+  if (isMember && !p.player && !p.child) {
     if (p.mood < 28) p.lowMood += dt; else p.lowMood = Math.max(0, p.lowMood - dt * 0.5);
     if (p.lowMood > 72) { leave(s, p, `${p.name} ist unzufrieden und verlässt euch.`); g.stats.left++; return; }
   }
@@ -654,8 +691,18 @@ function think(s, p, T) {
     }
   }
   if (k) return; // beschäftigt
+  // Krank: im Bett oder am Feuer ausruhen
+  if (p.sick) {
+    startSleep(s, p);
+    p.task.until = absHours(s.time) + 4;
+    p.act = `Krank (${D.village.disease.kinds[p.sick.k]?.name ?? 'krank'})${p.sick.treated ? ', versorgt' : ''}`;
+    return;
+  }
+  // Kinder spielen in Lagernähe
+  if (p.child) { idle(s, p); p.act = 'Spielt'; return; }
   // Arbeit
   let job = p.job;
+  if (job !== 'auto' && job !== 'frei' && V.jobLocked(s, job)) job = 'auto';
   if (job === 'auto') job = chooseAutoJob(s, p);
   if (job === 'frei') {
     // „Nur auf Befehl“ heißt trotzdem: sich selbst versorgen, wenn nichts mehr da ist
@@ -670,13 +717,13 @@ function think(s, p, T) {
   startJob(s, p, job);
 }
 
-function nearestOf(p, list) {
+export function nearestOf(p, list) {
   let best = null, bd = Infinity;
   for (const b of list) { const d = dist(p, b); if (d < bd) { bd = d; best = b; } }
   return best;
 }
 
-function pathTo(s, p, x, y) {
+export function pathTo(s, p, x, y) {
   const P = finder(s);
   let ti = tileIdx(s, clamp(x, 0, s.world.w - 1), clamp(y, 0, s.world.h - 1));
   if (!P.passable(ti) || isWaterB(biomeAt(s, ti)) && biomeAt(s, ti) !== B.RIVER) { const st = standNear(s, ti, p); if (st >= 0) ti = st; }
@@ -684,7 +731,7 @@ function pathTo(s, p, x, y) {
   return P.find(Math.round(p.x), Math.round(p.y), tx, ty) ?? [];
 }
 
-const JOB_RES = { sammeln: 'nahrung', holz: 'holz', stein: 'stein', fasern: 'fasern', wasser: 'wasser', fischen: 'fischen' };
+const JOB_RES = { sammeln: 'nahrung', holz: 'holz', stein: 'stein', fasern: 'fasern', wasser: 'wasser', fischen: 'fischen', kraeuter: 'kraeuter' };
 
 function chooseAutoJob(s, p) {
   const g = s.game;
@@ -721,6 +768,24 @@ function chooseAutoJob(s, p) {
     if (g.stock.stein < 4) sc.stein = Math.max(sc.stein, 6);
     if (g.stock.holz < 5) sc.holz = Math.max(sc.holz, 6);
   }
+  if (V.stageAt(s, 'stamm')) {
+    const fw = V.fieldsNeedingWork(s).length;
+    if (!V.jobLocked(s, 'feld')) sc.feld = fw ? 4 + Math.min(6, fw * 1.5) : 0;
+    const shops = V.craftDemand(s, 'handwerk', p);
+    sc.handwerk = shops ? 2.4 + shops * 0.8 : 0;
+    const sickN = members(s).filter((q) => q.sick).length;
+    if (!V.jobLocked(s, 'heilen') && g.buildings.some((b) => b.done && b.type === 'heiler')) sc.heilen = (sickN ? 5 : 0) + ((g.stock.medizin ?? 0) < 3 ? 1.5 : 0);
+    for (const [j, type, v] of [['forschen', 'schreibstube', 3], ['lehren', 'schule', 3], ['wache', 'wache', 1.8]]) {
+      if (!V.jobLocked(s, j) && V.freeSlots(s, type, p) > 0) sc[j] = v * (j === 'forschen' && !g.research?.cur ? 0.6 : 1);
+    }
+    const needHerbs = g.buildings.some((b) => b.done && b.type === 'heiler') || !g.techs?.heilkunde;
+    sc.kraeuter = needHerbs && (g.stock.kraeuter ?? 0) < 8 ? 1.2 : 0.1;
+    if (g.econ) {
+      // Preise lenken: knappe (teure) Güter locken mehr Leute an
+      const pr = (r) => V.price(s, r) / (D.economy.base[r] ?? 1);
+      for (const [j, r] of Object.entries({ sammeln: 'nahrung', holz: 'holz', stein: 'stein', fasern: 'fasern', fischen: 'nahrung', kraeuter: 'kraeuter' })) if (sc[j]) sc[j] *= 0.6 + 0.4 * pr(r);
+    }
+  }
   let best = 'sammeln', bv = -1;
   for (const [j, v] of Object.entries(sc)) {
     const val = v / (1 + (others[j] ?? 0) * 1.4);
@@ -729,10 +794,13 @@ function chooseAutoJob(s, p) {
   return best;
 }
 
+export function startJobRaw(s, p, job) { return startJob(s, p, job); }
 function startJob(s, p, job) {
   const g = s.game;
   // Andere Ladung zuerst abliefern
   if (p.carry && p.carry.amt > 0 && (JOB_RES[job] !== p.carry.res || job === 'bauen' || job === 'jagen')) { startDeliver(s, p); return; }
+  if (job !== 'bauen') { (p.jobs ??= []).push(job); if (p.jobs.length > 8) p.jobs.shift(); }
+  if (V.startJobV(s, p, job)) return;
   if (job === 'bauen') {
     const sites = g.buildings.filter((b) => !b.done);
     const site = p.pref?.site ? sites.find((b) => b.id === p.pref.site) ?? nearestOf(p, sites) : nearestOf(p, sites);
@@ -776,7 +844,7 @@ function startJob(s, p, job) {
 }
 
 /** Freier Platz rund um ein Gebäude/Feuer (kein Wasser, kein anderes Gebäude). */
-function spotAround(s, c, p, rMin = 1.2, rMax = 2) {
+export function spotAround(s, c, p, rMin = 1.2, rMax = 2) {
   const P = finder(s);
   const g = s.game;
   for (let tries = 0; tries < 14; tries++) {
@@ -791,9 +859,10 @@ function spotAround(s, c, p, rMin = 1.2, rMax = 2) {
   return { x: c.x + 1, y: c.y };
 }
 
-function idle(s, p) {
+export function idle(s, p) {
   const g = s.game;
-  const f = nearestOf(p, fires(s)) ?? g.camp;
+  const spots = fires(s).concat(g.buildings.filter((b) => b.done && (b.type === 'versammlungsplatz' || (b.type === 'taverne' && s.time.hour >= 17))));
+  const f = (g.fest?.until > absHours(s.time) ? spots.find((b) => b.type === 'versammlungsplatz') : null) ?? nearestOf(p, spots) ?? g.camp;
   const d = dist(p, f);
   const now = absHours(s.time);
   const onBuilding = g.buildings.some((b) => b.x === Math.round(p.x) && b.y === Math.round(p.y));
@@ -808,7 +877,7 @@ function idle(s, p) {
   p.act = p.job === 'frei' ? 'Wartet auf Befehle' : 'Ruht am Feuer';
 }
 
-function startDeliver(s, p) {
+export function startDeliver(s, p) {
   const d = nearestOf(p, dropPoints(s)) ?? s.game.camp;
   p.task = { k: 'deliver', id: d.id };
   const sp = spotAround(s, d, p, 1, 1.5);
@@ -816,7 +885,7 @@ function startDeliver(s, p) {
   p.act = 'Bringt Vorrat ins Lager';
 }
 
-function startSleep(s, p) {
+export function startSleep(s, p) {
   const g = s.game;
   // freier Schlafplatz in einer Hütte?
   const used = {};
@@ -825,18 +894,20 @@ function startSleep(s, p) {
   const huts = g.buildings.filter((b) => b.done && D.buildings[b.type]?.beds).sort((a, b) => (D.buildings[b.type].shelter ?? 0) - (D.buildings[a.type].shelter ?? 0));
   for (const h of huts) if ((used[h.id] ?? 0) < D.buildings[h.type].beds) { bed = h; break; }
   const target = bed ?? nearestOf(p, fires(s)) ?? g.camp;
-  p.task = { k: 'sleep', bed: bed?.id ?? null, shelter: bed ? D.buildings[bed.type].shelter : 0, asleep: false };
+  const cold = g.coldHouses && bed && D.buildings[bed.type].shelter >= 0.85 ? 0.65 : 1;
+  p.task = { k: 'sleep', bed: bed?.id ?? null, shelter: bed ? D.buildings[bed.type].shelter * cold : 0, asleep: false };
   const sp = bed ? { x: bed.x, y: bed.y + 1 } : spotAround(s, target, p, 1.2, 2.2);
   p.path = pathTo(s, p, sp.x, sp.y);
   p.act = bed ? `Geht schlafen (${D.buildings[bed.type].name})` : 'Schläft unter freiem Himmel';
 }
 
 /** Bewegung entlang des Pfads. true = angekommen. */
-function move(s, p, dt, speedMul = 1) {
+export function move(s, p, dt, speedMul = 1) {
   if (!p.path || !p.path.length) return true;
   const W = W_(s);
   let budget = D.balance.walkTilesPerHour * dt * speedMul;
-  if (p.needs && (p.needs.energy < 15 || p.health < 30)) budget *= 0.65;
+  if (p.needs && (p.needs.energy < 15 || p.health < 30 || p.sick)) budget *= 0.65;
+  if (p.child) budget *= 0.8;
   while (budget > 0 && p.path.length) {
     const ni = p.path[0];
     const tx = ni % W, ty = (ni / W) | 0;
@@ -866,6 +937,7 @@ function act(s, p, dt) {
   p.anim = 'idle';
   if (!t) return;
   const now = absHours(s.time);
+  if (V.actV(s, p, dt)) return;
   switch (t.k) {
     case 'arrive': {
       if (move(s, p, dt)) evaluateWanderer(s, p);
@@ -917,9 +989,11 @@ function act(s, p, dt) {
         const before = g.stock[p.carry.res] ?? 0;
         g.stock[p.carry.res] = Math.min(cap[p.carry.res] ?? 999, before + p.carry.amt);
         const lost = before + p.carry.amt - g.stock[p.carry.res];
+        const got = p.carry.amt - Math.max(0, lost);
+        if (p.carry.res !== 'getreide') { V.countAdd(s, p.carry.res, got); V.earnGoods(s, p, p.carry.res, got); }
         if (lost > 0.5 && p.carry.res === 'nahrung') pushEvent('tip', 'Das Lager ist voll, Nahrung verdirbt. Eine Vorratsgrube schafft Platz.', { key: 'fullfood' });
         if (lost > 0.5 && p.carry.res === 'wasser') pushEvent('tip', 'Kein Platz mehr für Wasser. Wasserschläuche schaffen Platz.', { key: 'fullwater' });
-        if (p.carry.hide) g.stock.felle += p.carry.hide;
+        if (p.carry.hide) { g.stock.felle += p.carry.hide; V.countAdd(s, 'felle', p.carry.hide); V.earnGoods(s, p, 'felle', p.carry.hide); }
       }
       p.carry = null;
       p.task = null;
@@ -940,17 +1014,17 @@ function act(s, p, dt) {
       const tx = t.tile % W_(s), ty = (t.tile / W_(s)) | 0;
       if (tx !== Math.round(p.x) || ty !== Math.round(p.y)) { const sx = (tx - p.x) - (ty - p.y); if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1; }
       const se = seasonIdx(s.time);
-      let rate = { nahrung: 2.4, holz: 2.2, stein: 1.6, fasern: 3, wasser: 8, fischen: 1.1 }[res];
+      let rate = { nahrung: 2.4, holz: 2.2, stein: 1.6, fasern: 3, wasser: 8, fischen: 1.1, kraeuter: 1.2 }[res];
       if (res === 'nahrung') rate *= [0.8, 1, 1.3, 0.25][se] * p.skill.sammeln;
       if (res === 'fischen') rate *= [1, 1.1, 1, 0.85][se] * (biomeAt(s, t.tile) === B.RIVER ? 1.2 : 1);
       if (res === 'holz' || res === 'stein') rate *= 0.8 + p.skill.bauen * 0.2;
-      rate *= DF(s).work;
+      rate *= V.workMul(s, p, 'gather');
       const amt = Math.min(rate * dt, avail, cap - (p.carry?.amt ?? 0));
       const carryRes = res === 'fischen' ? 'nahrung' : res;
       if (!p.carry || p.carry.res !== carryRes) p.carry = { res: carryRes, amt: 0 };
       p.carry.amt += amt;
       if (capOf(s, t.tile, res) < 999) take(s, t.tile, res, amt);
-      p.act = { nahrung: 'Sammelt', holz: 'Fällt Holz', stein: 'Bricht Steine', fasern: 'Schneidet Fasern', wasser: 'Schöpft Wasser', fischen: 'Fischt' }[res];
+      p.act = { nahrung: 'Sammelt', holz: 'Fällt Holz', stein: 'Bricht Steine', fasern: 'Schneidet Fasern', wasser: 'Schöpft Wasser', fischen: 'Fischt', kraeuter: 'Sucht Kräuter' }[res];
       if (p.carry.amt >= cap - 0.01) startDeliver(s, p);
       break;
     }
@@ -996,13 +1070,14 @@ function act(s, p, dt) {
       p.anim = 'work';
       const sx = (b.x - p.x) - (b.y - p.y);
       if (Math.abs(sx) > 0.05) p.dir = sx > 0 ? 1 : -1;
-      b.progress += dt * p.skill.bauen * DF(s).work;
+      b.progress += dt * p.skill.bauen * V.workMul(s, p, 'build');
       const work = D.buildings[b.type].work;
       dirtyBuildings = true;
       if (b.progress >= work) {
         b.done = true;
         b.progress = work;
         if (b.type === 'feuerstelle') { b.fuel = 0; }
+        if (D.buildings[b.type].crop) b.crop = { st: 'brach', g: 0 };
         pushEvent('built', `${D.buildings[b.type].name} ist fertig.`, { bid: b.id });
         updateAttract(s);
         p.task = null;
@@ -1116,6 +1191,22 @@ export function command(s, c) {
       startJob(s, p, c.job);
       break;
     }
+    case 'fest': {
+      const err = V.startFest(s);
+      if (err) pushEvent('toast', err);
+      break;
+    }
+    case 'research': {
+      const t = D.research?.[c.tech];
+      if (!t || g.techs[c.tech] || !(t.needs ?? []).every((n) => g.techs[n])) return;
+      g.research.cur = c.tech;
+      pushEvent('toast', `Forschung: ${t.name}`);
+      break;
+    }
+    case 'tax': {
+      V.setTax(s, c.value);
+      break;
+    }
     case 'setDiff': {
       if (!DIFFS.includes(c.diff)) return;
       g.diff = c.diff;
@@ -1154,6 +1245,7 @@ export function command(s, c) {
       const b = g.buildings.find((x) => x.id === c.id);
       if (!b || b.type === 'lagerplatz') return;
       const def = D.buildings[b.type];
+      for (const q of g.people) if (q.task?.id === b.id && q.task.k !== 'sleep') { q.task = null; q.path = null; }
       const refund = b.done ? 0.5 : 1;
       for (const [k, v] of Object.entries(def.cost)) g.stock[k] += Math.floor(v * refund);
       g.buildings = g.buildings.filter((x) => x !== b);
@@ -1169,21 +1261,32 @@ export function canPlace(s, type, x, y) {
   const g = s.game;
   const def = D.buildings[type];
   if (!def || def.buildable === false) return 'Unbekanntes Gebäude.';
+  const lock = V.lockReason(s, type);
+  if (lock) return `${def.name}: ${lock}.`;
   for (const [k, v] of Object.entries(def.cost)) if ((g.stock[k] ?? 0) < v) return `Zu wenig ${D.resources[k].name}.`;
   if (def.max && g.buildings.filter((b) => b.type === type).length >= def.max) return `Mehr als ${def.max}× ${def.name} braucht es auf dieser Stufe nicht.`;
-  return placeError(s, x, y);
+  return placeError(s, x, y, type);
 }
 
-export function placeError(s, x, y) {
+/** Geometrische Prüfung (läuft auch in der Oberfläche für die grün/rot-Vorschau). */
+export function placeError(s, x, y, type) {
   const g = s.game;
   if (!inMap(s, x, y)) return 'Außerhalb der Karte.';
   const i = y * s.world.w + x;
   const b = biomeAt(s, i);
+  const def = type ? D?.buildings[type] : null;
   if (isWaterB(b)) return 'Nicht im Wasser.';
   if (b === B.SNOW || b === B.MOUNTAIN) return 'Zu steil und felsig.';
   if (s.world.feature[i] === F.ROCK) return 'Hier liegt ein Felsen.';
-  if (g.buildings.some((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1)) return 'Zu nah an einem anderen Gebäude.';
-  if (Math.hypot(x - g.camp.x, y - g.camp.y) > 10) return 'Zu weit vom Lager (max. 10 Felder).';
+  if (g.buildings.some((o) => o.x === x && o.y === y)) return 'Hier steht schon etwas.';
+  const tight = def?.tight;
+  if (g.buildings.some((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1 && !(tight && D.buildings[o.type]?.tight))) return 'Zu nah an einem anderen Gebäude.';
+  const R = D?.village?.campRadius?.[s.stage] ?? 10;
+  if (Math.hypot(x - g.camp.x, y - g.camp.y) > R) return `Zu weit vom Lager (max. ${R} Felder).`;
+  if (def?.nearWater) {
+    const near = nearest(s, x, y, def.nearWater, (j) => isFresh(biomeAt(s, j)) || biomeAt(s, j) === B.SWAMP || (s.world.flags[j] & FLAG_RIVER)) >= 0;
+    if (!near) return `Muss höchstens ${def.nearWater} Felder von Fluss, See oder Sumpf entfernt sein.`;
+  }
   return null;
 }
 
@@ -1194,14 +1297,14 @@ export function snapshot(s) {
   for (const p of g.people) {
     const t = p.task;
     const inside = t && ((t.k === 'sleep' && t.asleep && t.bed) || (t.k === 'warm' && t.hut && !(p.path && p.path.length))) ? 1 : 0;
-    ents.push({ id: p.id, k: 'p', x: +p.x.toFixed(3), y: +p.y.toFixed(3), a: p.anim, d: p.dir, c: p.carry?.amt > 0.5 ? p.carry.res : null, pl: p.player, st: p.status, lk: p.look, i: inside });
+    ents.push({ id: p.id, k: 'p', x: +p.x.toFixed(3), y: +p.y.toFixed(3), a: p.anim, d: p.dir, c: p.carry?.amt > 0.5 ? p.carry.res : null, pl: p.player, st: p.status, lk: p.look, i: inside, sk: p.sick ? 1 : 0, ch: p.child ? 1 : 0, cl: p.cls ?? null });
   }
   for (const a of g.animals) ents.push({ id: a.id, k: a.kind, x: +a.x.toFixed(3), y: +a.y.toFixed(3), a: a.anim, d: a.dir });
   return ents;
 }
 
 export function buildingsList(s) {
-  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning }));
+  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: V.fieldVariant(b), a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null }));
 }
 
 export function info(s) {
@@ -1220,10 +1323,22 @@ export function info(s) {
     foodDays: Math.round(foodDays(s) * 10) / 10,
     beds: beds(s),
     stammDays: g.stammDays,
+    sat: g.sat,
+    techs: g.techs,
+    wissen: Math.floor(g.wissen ?? 0),
+    research: g.research?.cur ?? null,
+    fest: (g.fest?.until ?? 0) > absHours(s.time),
+    festReady: absHours(s.time) - (g.fest?.last ?? -9999) >= (D.village?.festCooldownDays ?? 12) * 24,
+    econ: g.econ ? { tax: g.econ.tax, treasury: Math.round(g.econ.treasury), index: g.econ.index, gini: g.econ.gini } : null,
+    next: s.stage === 'stamm' ? V.reqStatus(s, 'dorf') : s.stage === 'dorf' ? V.reqStatus(s, 'stadt') : null,
+    sick: members(s).filter((p) => p.sick).length,
+    harvests: g.harvests ?? 0,
     people: g.people.filter((p) => p.status !== 'gone').map((p) => ({
       id: p.id, name: p.name, player: p.player, status: p.status, job: p.job, act: p.act,
       needs: Object.fromEntries(Object.entries(p.needs).map(([k, v]) => [k, Math.round(v)])),
       health: Math.round(p.health), mood: p.mood, age: p.age, skill: p.skill,
+      sick: p.sick ? D.village.disease.kinds[p.sick.k]?.name ?? 'krank' : null, child: !!p.child, edu: Math.round(p.edu ?? 0),
+      coins: g.econ ? Math.floor(p.coins ?? 0) : null, cls: p.cls ?? null,
       carry: p.carry && p.carry.amt >= 0.5 ? { res: p.carry.res, amt: Math.floor(p.carry.amt) } : null,
       x: p.x, y: p.y,
     })),
@@ -1246,6 +1361,7 @@ export function tileActions(s, x, y) {
   if (available(s, i, 'holz') >= 1) add('holz', s.world.feature[i] === F.BUSH ? 'Zweige schneiden' : 'Baum fällen', Math.floor(available(s, i, 'holz')));
   if (available(s, i, 'stein') >= 1) add('stein', 'Steine sammeln', capOf(s, i, 'stein') >= 999 ? null : Math.floor(available(s, i, 'stein')));
   if (available(s, i, 'fasern') >= 1) add('fasern', s.world.feature[i] === F.REED ? 'Schilf schneiden' : 'Gras/Fasern sammeln', Math.floor(available(s, i, 'fasern')));
+  if (V.stageAt(s, 'stamm') && available(s, i, 'kraeuter') >= 1) add('kraeuter', 'Kräuter suchen', Math.floor(available(s, i, 'kraeuter')));
   if (capOf(s, i, 'wasser') > 0) add('wasser', 'Wasser holen', null);
   if (capOf(s, i, 'fischen') > 0) add('fischen', 'Fischen', null);
   const near = s.game.animals.filter((a) => Math.hypot(a.x - x, a.y - y) < 2.5);

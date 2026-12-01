@@ -1,4 +1,6 @@
 // Prozedurale Grafiken: Bäume, Felsen, Figuren, Tiere, Gebäude.
+// Gebäude ab dem Stamm stehen in art2.js.
+import { DRAW_B2, carryTextures2 } from './art2.js';
 // Alles wird einmal mit PIXI.Graphics gezeichnet und als Textur gespeichert (danach nur Sprites).
 // Licht kommt von links oben: linke/obere Flächen hell, rechte/untere dunkel.
 
@@ -397,6 +399,8 @@ export function carryTextures(renderer) {
     g.beginFill(0x5a3a22); g.drawRect(-5.8, -20.5, 1.6, 2); g.endFill();
   }, R);
   t.felle = t.nahrung;
+  Object.assign(t, carryTextures2((fn, r) => bake(renderer, fn, r), R));
+  t.lehm = t.stein;
   return t;
 }
 
@@ -653,6 +657,7 @@ const DRAW_B = {
     stone(g, 7, 3, 1.8); stone(g, 9, 4.5, 1.5);
   },
 };
+Object.assign(DRAW_B, DRAW_B2);
 export const BUILDING_TYPES = Object.keys(DRAW_B);
 export function buildingTextures(renderer) {
   const out = {};

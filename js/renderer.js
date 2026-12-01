@@ -9,6 +9,7 @@
 import { hash2 } from './rng.js';
 import { F, B, FLAG_RIVER } from './worldgen.js';
 import * as ART from './art.js';
+import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE } from './art2.js';
 
 export const TW = 64;        // Kachelbreite
 export const TH = 32;        // Kachelhöhe
@@ -18,6 +19,7 @@ const LOD_SMALL = 0.45;     // darunter werden Büsche, Steine, Schilf ausgeblen
 const LOD_CACHE = 0.42;     // darunter werden Bäume pro Block als ein Bild zwischengespeichert
 
 const hex = (s) => parseInt(s.slice(1), 16);
+const CLASS_CLOTH = { bauern: 0xa07850, handwerker: 0x5a7ea8, gelehrte: 0x8a3a4a, elite: 0x7a4fa0 };
 
 // Geländeart für die Bodenstruktur im Shader
 const KIND = { GRASS: 0, SAND: 1, ROCK: 2, SNOW: 3, WATER: 4, FOREST: 5, SWAMP: 6 };
@@ -227,6 +229,7 @@ export class IsoRenderer {
     this.ents = new Map();
     this.bmap = new Map();
     this.fires = [];
+    this.smokers = [];
     this.selectedEnt = null;
     this.onEntityClick = null;
     this.env = { hour: 12, doy: 10, weather: 'klar' };
@@ -363,6 +366,7 @@ export class IsoRenderer {
     this.selectedEnt = null;
     for (const f of this.fires) f.glow.destroy();
     this.fires = [];
+    this.smokers = [];
     this.fx.removeChildren();
     this.chunkW = cw;
     this.chunkGrid = new Array(cw * ch);
@@ -370,7 +374,7 @@ export class IsoRenderer {
       const node = new PIXI.Container();
       node.visible = false;
       this.terrain.addChild(node);
-      const c = { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null, live: 0, fires: [] };
+      const c = { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null, live: 0, fires: [], smokers: [] };
       this.chunkGrid[cy * cw + cx] = c;
       return c;
     });
@@ -405,12 +409,14 @@ export class IsoRenderer {
   _fillChunk(c) {
     if (c.big) {
       for (const e of this.ents.values()) if (e.chunk === c) c.big.removeChild(e.view);
-      for (const f of c.fires) { const i = this.fires.indexOf(f); if (i >= 0) this.fires.splice(i, 1); f.glow.destroy(); }
+      for (const f of c.fires) { const i = this.fires.indexOf(f); if (i >= 0) this.fires.splice(i, 1); f.glow.destroy(); for (const sm of f.smoke) sm.destroy(); }
+      for (const f of c.smokers) { const i = this.smokers.indexOf(f); if (i >= 0) this.smokers.splice(i, 1); for (const sm of f.smoke) sm.destroy(); }
       c.big.cacheAsBitmap = false;
       c.big.destroy({ children: true });
       c.small.destroy({ children: true });
     }
     c.fires = [];
+    c.smokers = [];
     const { big, small } = this._buildChunkFeatures(c.cx, c.cy, c);
     c.node.addChild(big, small);
     c.small = small;
@@ -679,12 +685,13 @@ export class IsoRenderer {
       if (Math.floor(b.x / CHUNK) !== cx || Math.floor(b.y / CHUNK) !== cy) continue;
       const i = b.y * w.w + b.x;
       const c = this.tileToScreen(b.x, b.y, this.centerH[i]);
+      const flat = FLAT.has(b.type);
       const add = (t, alpha = 1, dz = 0) => {
         const sp = new PIXI.Sprite(t.tex);
         sp.anchor.set(t.ax, t.ay);
         sp.position.set(c.x, c.y);
         sp.alpha = alpha;
-        sp.zIndex = c.y + 2 + dz;
+        sp.zIndex = c.y + (flat ? -15 : 2) + dz;
         big.addChild(sp);
         return sp;
       };
@@ -693,16 +700,24 @@ export class IsoRenderer {
         b.ghostSprite = add(this.buildTex[b.type], 0.25 + 0.6 * (b.progress / Math.max(1, b.work)), 0.1);
         continue;
       }
-      add(this.buildTex[b.type]);
-      if (b.type === 'feuerstelle' && chunk) {
+      add((b.v && this.buildTex[b.type + ':' + b.v]) || this.buildTex[b.type]);
+      if (CHIMNEY[b.type] && chunk) {
+        const sm = { b, x: c.x + CHIMNEY[b.type][0], y: c.y + CHIMNEY[b.type][1], smoke: [], chunk, home: HOME_SMOKE.has(b.type) };
+        chunk.smokers.push(sm);
+        this.smokers.push(sm);
+      }
+      if ((b.type === 'feuerstelle' || FIRE_AT[b.type]) && chunk) {
+        const off = FIRE_AT[b.type] ?? [0, 0];
         const ember = add(this.fireTex.ember, 1, 0.2);
-        ember.position.y -= 1;
+        ember.position.set(c.x + off[0], c.y + off[1] - 1);
+        if (FIRE_AT[b.type]) ember.zIndex = c.y + 3;
         const flame = add(this.fireTex.frames[0], 1, 0.3);
-        flame.position.y -= 1;
+        flame.position.set(c.x + off[0], c.y + off[1] - 1);
+        if (FIRE_AT[b.type]) flame.zIndex = c.y + 3.1;
         const glow = new PIXI.Sprite(this.glowTex);
         glow.anchor.set(0.5);
         glow.blendMode = PIXI.BLEND_MODES.ADD;
-        glow.position.set(c.x, c.y - 6);
+        glow.position.set(c.x + off[0], c.y + off[1] - 6);
         this.lights.addChild(glow);
         const fire = { b, flame, ember, glow, x: c.x, y: c.y, phase: Math.random() * 10, smoke: [], chunk };
         chunk.fires.push(fire);
@@ -868,6 +883,13 @@ export class IsoRenderer {
         e.carry.visible = !!d.c && d.a !== 'sleep' && d.a !== 'sit';
         if (e.ringSel !== (this.selectedEnt === e.id)) this._drawRing(e);
         e.view.alpha = d.st === 'leaving' ? 0.75 : 1;
+        const sc = d.ch ? 0.68 : 1;
+        if (e.body.scale.y !== sc) e.body.scale.y = sc;
+        e.body.scale.x = (d.d < 0 ? -1 : 1) * sc;
+        const skinT = d.sk ? ART.mixC(ART.SKIN[(d.lk?.skin ?? 0) % ART.SKIN.length], 0x9ac08a, 0.45) : ART.SKIN[(d.lk?.skin ?? 0) % ART.SKIN.length];
+        if (e.layers.skin.tint !== skinT) e.layers.skin.tint = skinT;
+        const clothT = d.pl ? 0x9a5a3a : d.cl ? (CLASS_CLOTH[d.cl] ?? ART.CLOTH[(d.lk?.cloth ?? 0) % ART.CLOTH.length]) : ART.CLOTH[(d.lk?.cloth ?? 0) % ART.CLOTH.length];
+        if (e.layers.cloth.tint !== clothT) e.layers.cloth.tint = clothT;
         e.view.visible = !d.i; // in der Hütte: nicht sichtbar
       } else {
         const at = this.animalTex[d.k];
@@ -919,11 +941,11 @@ export class IsoRenderer {
     for (const b of list) {
       seen.add(b.id);
       const old = this.bmap.get(b.id);
-      if (!old || old.done !== b.done || old.type !== b.type) {
+      if (!old || old.done !== b.done || old.type !== b.type || old.v !== b.v) {
         dirty.add(chunkOfB(b));
         this.bmap.set(b.id, { ...b });
       } else {
-        old.progress = b.progress; old.burning = b.burning;
+        old.progress = b.progress; old.burning = b.burning; old.a = b.a;
         if (old.ghostSprite && !old.ghostSprite.destroyed) old.ghostSprite.alpha = 0.25 + 0.6 * (b.progress / Math.max(1, b.work));
       }
     }
@@ -1041,6 +1063,29 @@ export class IsoRenderer {
         s.scale.set(0.3 + s.life * 0.45);
         s.alpha = Math.max(0, 0.5 * (1 - s.life / 3.2)) * (vis ? 1 : 0);
         if (s.life > 3.2 || !burning && s.alpha <= 0.01) { s.destroy(); f.smoke.splice(i, 1); }
+      }
+    }
+    // Schornsteinrauch: Werkstätten bei der Arbeit, Wohnhäuser in der kalten Jahreszeit und abends
+    const coldSeason = this.env.doy >= 64 || this.env.doy < 6;
+    const homeTime = coldSeason || this.env.hour < 8 || this.env.hour > 18;
+    for (const f of this.smokers) {
+      const vis = f.chunk.node.visible;
+      const on = f.b.a || (f.home && homeTime);
+      if (hi && on && vis && f.smoke.length < 8 && Math.random() < dt * 3) {
+        const sp = new PIXI.Sprite(this.smokeTex);
+        sp.anchor.set(0.5);
+        sp.position.set(f.x + (Math.random() - 0.5) * 1.5, f.y);
+        sp.life = 0; sp.vx = 2 + Math.random() * 4;
+        this.fx.addChild(sp);
+        f.smoke.push(sp);
+      }
+      for (let i = f.smoke.length - 1; i >= 0; i--) {
+        const sp = f.smoke[i];
+        sp.life += dt;
+        sp.y -= dt * 11; sp.x += dt * sp.vx;
+        sp.scale.set(0.22 + sp.life * 0.38);
+        sp.alpha = Math.max(0, 0.42 * (1 - sp.life / 3)) * (vis ? 1 : 0);
+        if (sp.life > 3) { sp.destroy(); f.smoke.splice(i, 1); }
       }
     }
     // Wetter

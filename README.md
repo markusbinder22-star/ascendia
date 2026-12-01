@@ -4,7 +4,29 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 
 **Spielen:** https://markusbinder22-star.github.io/ascendia/
 
-## Stand: Phase 1 – Vom Einzelnen zum Stamm (v0.4)
+## Stand: Phase 2 und 3 – Vom Stamm über das Dorf zur Stadt (v0.5)
+
+**Dorf (Phase 2)**
+- Neue Stufe **Dorf** (ab 12 Menschen, Ackerbau entdeckt, Versammlungsplatz, eine Ernte, Zufriedenheit 50).
+- **Entdeckungen durch Tun:** Ackerbau, Werkzeug, Töpferei, Weben, Gerben, Heilkunde – sie kommen, wenn die Leute genug sammeln, sehen und probieren.
+- **Felder und Gärten** mit Jahreszeiten: säen, wachsen (sichtbare Stufen), ernten. Getreide hält lange, ist aber nur Notessen.
+- **Produktionsketten:** Getreide → Mühle → Mehl → Bäckerei → Brot; Getreide → Brauerei → Bier; Lehmgrube → Töpferei; Sägeplatz → Bretter; Werkbank → Werkzeug; Gerberei, Weberei, Schneiderei → Kleidung; Heiler → Heiltrank.
+- **Zufriedenheit** aus Nahrung, Abwechslung, Unterkunft, Wärme, Gesundheit, Gemeinschaft, Sicherheit. Sie bestimmt Arbeitstempo, Geburten und ob Wanderer bleiben. **Feste** am Versammlungsplatz.
+- **Krankheiten** (Husten, Fieber, Ruhr) hängen an Enge, Wasser, Abwechslung und Winter. Brunnen und Heiler helfen. **Geburten und Kinder.**
+- Baumenü mit Kategorien, gesperrte Gebäude zeigen, was fehlt.
+
+**Stadt (Phase 3)**
+- **Forschung** mit Wissen aus der Schreibstube: Schrift, Münzgeld, Mathematik, Recht, Baukunst, Hygiene.
+- **Geldwirtschaft** ab dem Marktplatz: Taler, Preise aus Angebot und Nachfrage, Löhne, Steuer (Regler), Staatskasse zahlt Bauleute, Heiler, Lehrer, Schreiber und Wachen.
+- **Schichten:** Bauern & Sammler, Handwerker & Händler, Gelehrte, Elite – mit eigenen Wünschen. Ungleichheit (Gini) drückt die Stimmung der Bauern.
+- **Bildung** in der Schule: macht produktiver und forscht besser.
+- Neue Stufe **Stadt** (30 Menschen, Schrift und Münzgeld, Markt, Schule, Kornspeicher, Zufriedenheit 55, Vorrat für 5 Tage).
+- **Überblick** (Taste U): Nächste Stufe, Wissen, Wirtschaft, Gesellschaft.
+
+Testabkürzung (Browser-Konsole, F12): `ascendia.worker.postMessage({type:'debug', people:10, stage:'stamm', techs:true, research:true})`
+– fügt Leute und Material hinzu und schaltet alle Entdeckungen und Forschungen frei.
+
+## Phase 1 – Vom Einzelnen zum Stamm (v0.4)
 
 - Du startest als einzelne Figur mit **Hunger, Durst, Wärme und Kraft**. Nachts wird geschlafen, bei Kälte gewärmt.
 - **Tätigkeiten:** Beeren/Nüsse sammeln, jagen (Hase, Hirsch, Wildschwein: Fleisch und Felle), fischen, Wasser holen,
@@ -59,9 +81,12 @@ index.html            Oberfläche
 css/style.css         Aussehen
 js/main.js            UI: verbindet Simulation, Grafik, Speichern
 js/sim.worker.js      Simulation im Web Worker (kennt keine Grafik)
-js/game.js            Spiellogik Phase 1: Figuren, Bedürfnisse, Arbeit, Gebäude, Wanderer
+js/game.js            Spiellogik: Figuren, Bedürfnisse, Arbeit, Gebäude, Wanderer
+js/village.js         Dorf und Stadt: Felder, Werkstätten, Zufriedenheit, Krankheit, Forschung, Geld, Schichten
+js/data.js            Lädt und mischt die Spieldaten-Dateien
 js/path.js            Wegfindung (A*)
 js/art.js             Prozedurale Grafiken: Bäume, Felsen, Figuren, Tiere, Gebäude, Feuer, Wetter
+js/art2.js            Grafiken der Dorf- und Stadtgebäude, Felder in Wachstumsstufen
 js/worldgen.js        Weltgenerierung (Noise, Biome, Flüsse)
 js/renderer.js        Isometrische Darstellung mit PixiJS
 js/state.js           Spielstand-Format, Serialisierung, Migration
@@ -69,6 +94,8 @@ js/storage.js         IndexedDB-Speicherplätze, Export/Import
 js/rng.js, noise.js   Seed-Zufall und Simplex-Noise
 data/biomes.json      Biome: Namen, Farben, Fruchtbarkeit, Ressourcen (ohne Code änderbar)
 data/phase1.json      Gebäude, Kosten, Tiere, Namen, Spielwerte (ohne Code änderbar)
+data/phase2.json      Dorf: Waren, Gebäude, Entdeckungen, Krankheiten, Zufriedenheit
+data/phase3.json      Stadt: Forschung, Preise, Schichten, Bildung
 vendor/pixi.min.js    PixiJS 7.4.2 (MIT), lokal mitgeliefert statt CDN
 ```
 

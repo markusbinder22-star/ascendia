@@ -4,6 +4,7 @@
 import { generateWorld, WORLD_SIZES } from './worldgen.js';
 import { createState } from './state.js';
 import * as G from './game.js';
+import * as V from './village.js';
 
 const HOURS_PER_SECOND = 0.3; // bei Geschwindigkeit 1: ein Spieltag = 80 Sekunden (Arbeit läuft über balance.actionSpeed schneller)
 const TICK_MS = 100;
@@ -93,13 +94,25 @@ function handle(msg) {
       sendUpdate(true);
       break;
     }
+    case 'overview': {
+      const g = state?.game;
+      post({ type: 'reply', reqId: msg.reqId, data: g ? {
+        disc: V.discoveryProgress(state), research: V.researchList(state), wissen: Math.floor(g.wissen ?? 0), cur: g.research?.cur ?? null,
+        econ: V.economyInfo(state), next: state.stage === 'stamm' ? V.reqStatus(state, 'dorf') : state.stage === 'dorf' ? V.reqStatus(state, 'stadt') : null,
+        stage: state.stage, stats: g.stats, harvests: g.harvests ?? 0,
+        scholars: g.people.filter((p) => p.task?.k === 'study' && p.task.job === 'forschen').length,
+        edu: G.members(state).length ? Math.round(G.members(state).reduce((a, p) => a + (p.edu ?? 0), 0) / G.members(state).length) : 0,
+      } : null });
+      break;
+    }
     case 'actions': {
       post({ type: 'reply', reqId: msg.reqId, data: state ? G.tileActions(state, msg.x, msg.y) : [] });
       break;
     }
     case 'debug': {
       // Nur zum Testen (Konsole): ascendia.worker.postMessage({type:'debug'})
-      if (state?.game) for (const k of Object.keys(state.game.stock)) state.game.stock[k] += 40;
+      // optional: {type:'debug', people: 10, techs: true, research: true, wissen: 100, stage: 'stamm'}
+      if (state?.game) V.debugBoost(state, msg);
       sendUpdate(true);
       break;
     }

@@ -5,7 +5,9 @@ import { serialize, deserialize, seasonOf, stageName, GAME_VERSION, DAYS_PER_YEA
 import * as store from './storage.js';
 import { randomSeedText } from './rng.js';
 import { FLAG_RIVER, heightToMeters } from './worldgen.js';
-import { placeError } from './game.js';
+import { placeError, setData as setGameData } from './game.js';
+import { loadData } from './data.js';
+import { lockReason, jobLocked, SAT_LABEL } from './village.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,9 +47,8 @@ async function boot() {
   const data = await res.json();
   app.biomes = data.biomes;
   app.features = data.features;
-  const res2 = await fetch('data/phase1.json');
-  if (!res2.ok) throw new Error('Spieldaten (phase1.json) fehlen.');
-  app.data = await res2.json();
+  app.data = await loadData();
+  setGameData(app.data, app.biomes); // für die Platz-Vorschau (grün/rot)
 
   try {
     app.renderer = new IsoRenderer($('game'), app.biomes, { quality: getQuality() });
@@ -263,7 +264,12 @@ function bindUi() {
   $('btn-export-current').onclick = exportCurrent;
   $('btn-build').onclick = () => toggleBuildMenu();
   $('btn-build-close').onclick = () => { $('buildmenu').hidden = true; };
-  $('btn-attract').onclick = () => { $('attract-pop').hidden = !$('attract-pop').hidden; renderAttract(); };
+  $('btn-attract').onclick = () => { $('attract-pop').hidden = !$('attract-pop').hidden; $('sat-pop').hidden = true; renderAttract(); };
+  $('btn-sat').onclick = () => { $('sat-pop').hidden = !$('sat-pop').hidden; $('attract-pop').hidden = true; renderSat(); };
+  $('btn-overview').onclick = () => openOverview();
+  $('btn-money').onclick = () => openOverview('wirtschaft');
+  $('btn-ov-close').onclick = () => { $('overview').hidden = true; };
+  document.querySelectorAll('.ov-tabs button').forEach((b) => { b.onclick = () => openOverview(b.dataset.ov); });
   $('paused').onclick = () => setSpeed(app.lastSpeed || 1);
   $('tip-close').onclick = () => { $('tipbox').hidden = true; };
   $('stage-ok').onclick = () => { $('stagebox').hidden = true; setSpeed(app.lastSpeed || 1); };
@@ -279,10 +285,10 @@ function bindUi() {
   };
   $('in-savename').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-save-new').click(); });
   document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => closeSaves(); });
-  document.querySelectorAll('.tabs button').forEach((b) => {
+  document.querySelectorAll('#saves .tabs button').forEach((b) => {
     b.onclick = () => {
       app.saveTab = b.dataset.tab;
-      document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      document.querySelectorAll('#saves .tabs button').forEach((x) => x.classList.toggle('on', x === b));
       renderSaveList();
     };
   });
@@ -312,6 +318,8 @@ function bindUi() {
       if (app.placing) { stopPlacing(); return; }
       if (!$('buildmenu').hidden) { $('buildmenu').hidden = true; return; }
       if (!$('attract-pop').hidden) { $('attract-pop').hidden = true; return; }
+      if (!$('sat-pop').hidden) { $('sat-pop').hidden = true; return; }
+      if (!$('overview').hidden) { $('overview').hidden = true; return; }
       if (!$('saves').hidden) closeSaves();
       else if (!$('menu').hidden && app.world) closeModals();
       else if (app.renderer.selected) { app.renderer.selected = null; app.renderer._drawOverlay(); showTile(null); }
@@ -322,6 +330,7 @@ function bindUi() {
     if (!inGame) return;
     if (e.key === ' ') { e.preventDefault(); setSpeed(app.speed > 0 ? 0 : app.lastSpeed); }
     if (e.key === 'b' || e.key === 'B') toggleBuildMenu();
+    if ((e.key === 'u' || e.key === 'U') && !$('btn-overview').hidden) { if ($('overview').hidden) openOverview(); else $('overview').hidden = true; }
     if (e.key === '1') setSpeed(1);
     if (e.key === '2') setSpeed(3);
     if (e.key === '3') setSpeed(10);
@@ -386,7 +395,7 @@ function updateHud() {
 function showHud(on) {
   for (const id of ['topbar', 'tileinfo', 'minimap-wrap', 'help', 'people', 'bottombar', 'eventlog']) $(id).hidden = !on;
   if (!on) $('paused').hidden = true;
-  if (!on) { $('buildmenu').hidden = true; $('attract-pop').hidden = true; $('tipbox').hidden = true; }
+  if (!on) { $('buildmenu').hidden = true; $('attract-pop').hidden = true; $('sat-pop').hidden = true; $('overview').hidden = true; $('tipbox').hidden = true; }
 }
 
 function showTile(t) {
@@ -408,7 +417,25 @@ function showTile(t) {
     const def = app.data.buildings[bld.type];
     const prog = bld.done ? '' : `<dt>Bau</dt><dd><div class="bar"><i style="width:${Math.round((bld.progress / Math.max(1, bld.work)) * 100)}%"></i></div></dd>`;
     const state = bld.type === 'feuerstelle' && bld.done ? (bld.burning ? ' · brennt' : ' · aus') : bld.done ? '' : ' · Baustelle';
-    bhtml = `<h3>${esc(def.name)}${state}</h3><p class="sub2">${esc(def.desc)}</p><dl>${prog}</dl>
+    let extra = '';
+    if (bld.done && def.crop && bld.crop) {
+      const st = { brach: 'Brach: wartet auf Aussaat', saat: `Wächst: ${bld.crop.g} %`, reif: 'Reif: wartet auf die Ernte' }[bld.crop.st];
+      extra += `<div class="grow">${st} · Ertrag ca. ${def.crop.yield} ${resIcon(def.crop.res)} · Aussaat bis Tag ${def.crop.sowUntil} im Jahr</div>`;
+      if (bld.crop.st === 'saat') extra += `<div class="bar"><i style="width:${bld.crop.g}%"></i></div>`;
+    }
+    if (def.prod) {
+      extra += def.prod.map((r) => `<div class="recipe">${Object.entries(r.in).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ') || 'aus dem Boden'} → ${Object.entries(r.out).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ')} <span class="hint">(${r.h} h)</span></div>`).join('');
+      const wk = app.info.people.filter((p) => p.act && p.act.includes(def.name));
+      extra += `<div class="grow">${bld.a ? '🔥 arbeitet gerade' : 'steht still'}${wk.length ? ' · ' + wk.map((p) => esc(p.name)).join(', ') : ''} · Arbeit: ${esc(app.data.jobs[def.job ?? 'handwerk']?.name ?? '')}</div>`;
+    } else if (def.job) extra += `<div class="grow">Arbeit: ${esc(app.data.jobs[def.job]?.name ?? def.job)}${def.workers ? ` · ${def.workers} Plätze` : ''}</div>`;
+    if (def.beds) extra += `<div class="grow">${def.beds} Schlafplätze</div>`;
+    if (def.storage) extra += `<div class="grow">Lager: ${Object.entries(def.storage).map(([x, v]) => `+${v} ${resIcon(x)}`).join(' ')}</div>`;
+    let fest = '';
+    if (bld.type === 'versammlungsplatz' && bld.done) {
+      fest = `<button data-fest="1"${app.info.festReady && !app.info.fest ? '' : ' disabled'}>${app.info.fest ? '🎉 Fest läuft' : '🎉 Fest feiern'} <span class="hint">(${(app.data.village?.festCostFoodPerPerson ?? 2) * app.info.members} Nahrung${app.info.stock.bier ? ', Bier' : ''})</span></button>`;
+    }
+    bhtml = `<h3>${esc(def.name)}${state}</h3><p class="sub2">${esc(def.desc)}</p>${extra}<dl>${prog}</dl>
+      ${fest ? `<div class="actions">${fest}</div>` : ''}
       ${bld.type !== 'lagerplatz' ? `<div class="actions"><button data-cancel="${bld.id}" class="danger">${bld.done ? 'Abreißen (halbes Material zurück)' : 'Baustelle aufgeben'}</button></div>` : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
   }
   el.innerHTML = `${bhtml}
@@ -420,6 +447,7 @@ function showTile(t) {
     </dl>
     <div class="actions" id="tile-actions"></div>`;
   el.querySelector('[data-cancel]')?.addEventListener('click', (e) => sendCmd({ type: 'cancelBuild', id: +e.currentTarget.dataset.cancel }));
+  el.querySelector('[data-fest]')?.addEventListener('click', () => { sendCmd({ type: 'fest' }); setTimeout(() => showTile(t), 300); });
   if (app.selTile && app.selTile.x === t.x && app.selTile.y === t.y) loadTileActions(t);
 }
 
@@ -521,6 +549,14 @@ const RES_SVG = {
   holz: '<svg class="ico" viewBox="0 0 16 16"><rect x="1" y="5" width="12" height="6" rx="3" fill="#8a5a2e"/><rect x="1" y="5" width="12" height="2.5" rx="1.2" fill="#a8743e"/><ellipse cx="13" cy="8" rx="2.2" ry="3" fill="#e0b878"/><ellipse cx="13" cy="8" rx="1" ry="1.5" fill="#b8884a"/></svg>',
   stein: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 12 4 6l5-2 5 3 1 5Z" fill="#7c766c"/><path d="M4 6l5-2 1 4-5 1Z" fill="#a8a094"/><path d="M10 8l4-1 1 5-6 0Z" fill="#5f5a53"/></svg>',
 };
+Object.assign(RES_SVG, {
+  getreide: '<svg class="ico" viewBox="0 0 16 16"><path d="M8 15V4" stroke="#b08a3a" stroke-width="1.2"/><g fill="#e0b84a"><ellipse cx="8" cy="3" rx="1.3" ry="2.2"/><ellipse cx="6.2" cy="6" rx="1.2" ry="2" transform="rotate(-25 6.2 6)"/><ellipse cx="9.8" cy="6" rx="1.2" ry="2" transform="rotate(25 9.8 6)"/><ellipse cx="6.2" cy="9.4" rx="1.2" ry="2" transform="rotate(-25 6.2 9.4)"/><ellipse cx="9.8" cy="9.4" rx="1.2" ry="2" transform="rotate(25 9.8 9.4)"/></g></svg>',
+  mehl: '<svg class="ico" viewBox="0 0 16 16"><path d="M4 5h8l1 9H3Z" fill="#e8dcc0"/><path d="M4 5h8l-1 -2H5Z" fill="#c8b890"/><path d="M6 9h4" stroke="#b0a080"/></svg>',
+  lehm: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 12 4 7l5-2 5 3 0 4Z" fill="#a8703e"/><path d="M4 7l5-2 2 2-6 2Z" fill="#c88a54"/></svg>',
+  bretter: '<svg class="ico" viewBox="0 0 16 16"><rect x="1" y="9" width="14" height="3" fill="#c8a060"/><rect x="2" y="6" width="13" height="3" fill="#e0bc80"/><rect x="1" y="3" width="13" height="3" fill="#d0aa6a"/></svg>',
+  werkzeug: '<svg class="ico" viewBox="0 0 16 16"><path d="M3 14 11 6" stroke="#8a5a2e" stroke-width="1.8"/><path d="M9 2l5 1-2 4-4-1Z" fill="#8c8c94"/></svg>',
+  leder: '<svg class="ico" viewBox="0 0 16 16"><path d="M3 3h10l1 4-2 7H4L2 7Z" fill="#8a5a34"/><path d="M5 5h6" stroke="#b07a4a"/></svg>',
+});
 function resIcon(k) { return RES_SVG[k] ?? app.data.resources[k]?.icon ?? ''; }
 
 function applyInfo(info) {
@@ -530,6 +566,19 @@ function applyInfo(info) {
   renderPeople(false);
   renderAttractChip();
   if (!$('attract-pop').hidden) renderAttract();
+  const village = ['stamm', 'dorf', 'stadt'].includes(app.meta?.stage);
+  $('btn-sat').hidden = !village;
+  $('btn-overview').hidden = !village;
+  $('btn-money').hidden = !info.econ;
+  if (village) {
+    const t = info.sat?.total ?? 0;
+    $('ui-sat').textContent = t;
+    $('ui-sat-bar').style.width = t + '%';
+    $('ui-sat-bar').style.background = t >= 60 ? 'var(--good)' : t >= 40 ? 'var(--accent)' : 'var(--bad)';
+    if (!$('sat-pop').hidden) renderSat();
+  }
+  if (info.econ) { $('ui-money').textContent = `🪙 ${info.econ.treasury}`; $('ui-money').title = `Steuer ${info.econ.tax} %`; }
+  if (!$('overview').hidden && Date.now() - (app.ovAt ?? 0) > 1000) renderOverview();
   if (!$('buildmenu').hidden) renderBuildMenu();
   const wIcon = { klar: info.night ? '🌙' : '☀️', wolken: '☁️', regen: '🌧️', sturm: '⛈️', schnee: '🌨️' }[info.weather] ?? '';
   const wName = { klar: 'klar', wolken: 'bewölkt', regen: 'Regen', sturm: 'Unwetter', schnee: 'Schnee' }[info.weather] ?? '';
@@ -538,10 +587,11 @@ function applyInfo(info) {
   if (info.diff && $('ui-diff').value !== info.diff && document.activeElement !== $('ui-diff')) $('ui-diff').value = info.diff;
 }
 
+const BASIC = ['nahrung', 'wasser', 'holz', 'stein', 'fasern', 'felle'];
 function renderStock() {
   const i = app.info;
   const R = app.data.resources;
-  const parts = Object.keys(R).map((k) => {
+  const parts = Object.keys(R).filter((k) => BASIC.includes(k) || (i.stock[k] ?? 0) > 0).map((k) => {
     const v = i.stock[k] ?? 0;
     const cap = i.cap[k] < 900 ? `<span class="cap">/${i.cap[k]}</span>` : '';
     const low = (k === 'nahrung' && i.foodDays < 2) || (k === 'holz' && v < 3 && app.buildings.some((b) => b.type === 'feuerstelle' && b.done));
@@ -557,42 +607,44 @@ function needBar(label, v) {
 }
 
 let peopleKey = '';
+function gameLike() { return { stage: app.meta?.stage ?? 'einzelperson', game: { techs: app.info?.techs ?? {} } }; }
 function renderPeople(force) {
   const i = app.info;
   if (!i) return;
   const list = $('people-list');
   const ps = i.people;
-  const key = ps.map((p) => `${p.id}:${p.status}:${p.job}`).join('|') + '#' + app.selPid;
-  const jobs = app.data.jobs;
-  if (force || key !== peopleKey || list.querySelector('select:focus') == null) {
-    if (force || key !== peopleKey) {
-      peopleKey = key;
-      list.innerHTML = ps.map((p) => {
-        const member = p.status === 'member';
-        const opts = Object.entries(jobs).map(([k, j]) => `<option value="${k}"${k === p.job ? ' selected' : ''}>${j.name}</option>`).join('');
-        return `<div class="pcard${p.id === app.selPid ? ' sel' : ''}${member ? '' : ' wand'}" data-id="${p.id}">
-          <div class="nm">${esc(p.name)}${p.player ? '<span class="you">DU</span>' : ''}${!member ? `<span class="hint">${p.status === 'wanderer' ? 'Wanderer' : 'zieht weiter'}</span>` : ''}</div>
-          <div class="mood" data-f="mood"></div>
-          <div class="act" data-f="act"></div>
-          <div class="needs" data-f="needs"></div>
-          ${member ? `<select data-job="${p.id}" title="${esc(jobs[p.job]?.desc ?? '')}">${opts}</select>` : ''}
-        </div>`;
-      }).join('');
-      list.querySelectorAll('.pcard').forEach((c) => {
-        c.addEventListener('click', (e) => {
-          if (e.target.closest('select')) return;
-          const p = app.info.people.find((q) => q.id === +c.dataset.id);
-          if (p?.status === 'member') selectPerson(p.id, true);
-          else if (p) app.renderer.centerOn(p.x, p.y);
-        });
+  const compact = ps.length > 8;
+  const jobsAll = app.data.jobs;
+  const gl = gameLike();
+  const jobKeys = Object.keys(jobsAll).filter((k) => !jobLocked(gl, k));
+  const key = ps.map((p) => `${p.id}:${p.status}:${p.job}:${p.child ? 1 : 0}`).join('|') + '#' + app.selPid + '#' + jobKeys.join(',') + compact;
+  if (force || key !== peopleKey) {
+    peopleKey = key;
+    list.innerHTML = ps.map((p) => {
+      const member = p.status === 'member';
+      const opts = jobKeys.concat(jobKeys.includes(p.job) ? [] : [p.job]).map((k) => `<option value="${k}"${k === p.job ? ' selected' : ''}>${jobsAll[k]?.name ?? k}</option>`).join('');
+      return `<div class="pcard${p.id === app.selPid ? ' sel' : ''}${member ? '' : ' wand'}${compact && p.id !== app.selPid ? ' compact' : ''}" data-id="${p.id}">
+        <div class="nm">${esc(p.name)}${p.player ? '<span class="you">DU</span>' : ''}<span data-f="tags"></span>${!member ? `<span class="hint">${p.status === 'wanderer' ? 'Wanderer' : 'zieht weiter'}</span>` : ''}</div>
+        <div class="mood" data-f="mood"></div>
+        <div class="act" data-f="act"></div>
+        <div class="needs" data-f="needs"></div>
+        ${member && !p.child ? `<select data-job="${p.id}" title="${esc(jobsAll[p.job]?.desc ?? '')}">${opts}</select>` : ''}
+      </div>`;
+    }).join('');
+    list.querySelectorAll('.pcard').forEach((c) => {
+      c.addEventListener('click', (e) => {
+        if (e.target.closest('select')) return;
+        const p = app.info.people.find((q) => q.id === +c.dataset.id);
+        if (p?.status === 'member') selectPerson(p.id, true);
+        else if (p) app.renderer.centerOn(p.x, p.y);
       });
-      list.querySelectorAll('select[data-job]').forEach((sel) => {
-        sel.onchange = () => {
-          sendCmd({ type: 'setJob', pid: +sel.dataset.job, job: sel.value });
-          sel.title = jobs[sel.value].desc;
-        };
-      });
-    }
+    });
+    list.querySelectorAll('select[data-job]').forEach((sel) => {
+      sel.onchange = () => {
+        sendCmd({ type: 'setJob', pid: +sel.dataset.job, job: sel.value });
+        sel.title = jobsAll[sel.value].desc;
+      };
+    });
   }
   // Werte aktualisieren, ohne die Liste neu zu bauen
   for (const p of ps) {
@@ -600,22 +652,49 @@ function renderPeople(force) {
     if (!c) continue;
     const moodIcon = p.mood >= 70 ? '😊' : p.mood >= 45 ? '🙂' : p.mood >= 28 ? '😕' : '😣';
     c.querySelector('[data-f=mood]').textContent = moodIcon;
-    c.querySelector('[data-f=mood]').title = `Zufriedenheit ${p.mood} · Gesundheit ${p.health}`;
+    const cls = p.cls && app.data.classes?.[p.cls] ? ` · ${app.data.classes[p.cls].name}` : '';
+    c.querySelector('[data-f=mood]').title = `Zufriedenheit ${p.mood} · Gesundheit ${p.health}${p.edu ? ` · Bildung ${p.edu}` : ''}${p.coins != null ? ` · ${p.coins} Taler` : ''}${cls}`;
+    const tags = (p.sick ? `<span class="tag sick" title="krank">🤒 ${esc(p.sick)}</span>` : '') + (p.child ? '<span class="tag kid">Kind</span>' : '') + (p.coins != null && !p.child ? `<span class="tag" title="Ersparnisse">${p.coins} T</span>` : '');
+    const tf = c.querySelector('[data-f=tags]');
+    if (tf.innerHTML !== tags) tf.innerHTML = tags;
     const carry = p.carry ? ` · trägt ${p.carry.amt} ${resIcon(p.carry.res)}` : '';
     c.querySelector('[data-f=act]').innerHTML = esc(p.act ?? '') + carry;
     const n = p.needs;
-    c.querySelector('[data-f=needs]').innerHTML = needBar('Hunger', n.hunger) + needBar('Durst', n.thirst) + needBar('Wärme', n.warmth) + needBar('Kraft', n.energy);
+    if (!c.classList.contains('compact')) c.querySelector('[data-f=needs]').innerHTML = needBar('Hunger', n.hunger) + needBar('Durst', n.thirst) + needBar('Wärme', n.warmth) + needBar('Kraft', n.energy);
   }
-  $('ui-people-count').textContent = `${i.members} ${i.members === 1 ? 'Person' : 'Personen'}`;
+  const kids = ps.filter((p) => p.child && p.status === 'member').length;
+  $('ui-people-count').textContent = `${i.members} ${i.members === 1 ? 'Person' : 'Personen'}${kids ? ` (${kids} Kinder)` : ''}${i.sick ? ` · ${i.sick} krank` : ''}`;
   const st = app.meta?.stage;
   let prog = '';
   if (st === 'einzelperson') prog = `Ziel: Wanderer anlocken. Sie kommen ab Attraktivität ${i.minAttract}.`;
   else if (st === 'sippe') prog = i.members < i.stammNeed ? `Sippe: ${i.members} von ${i.stammNeed} Menschen für einen Stamm.` : `Stamm in ${Math.max(0, i.stammDaysNeed - i.stammDays)} Tagen, wenn alle gut versorgt bleiben.`;
-  else if (st === 'stamm') prog = 'Stamm erreicht. Phase 2 (Dorf) folgt im nächsten Update.';
-  $('stage-progress').textContent = prog;
+  else if (i.next) {
+    const miss = i.next.filter((r) => !r.ok);
+    prog = `${st === 'stamm' ? 'Zum Dorf' : 'Zur Stadt'}: ${miss.length ? 'noch ' + miss.map((r) => r.label + (r.have ? ` (${r.have})` : '')).join(', ') : 'fast geschafft'} · <a href="#" id="lnk-next">Details</a>`;
+  } else if (st === 'stadt') prog = 'Stadt erreicht! Phase 4 (Nachbarn, Handel, Diplomatie) folgt.';
+  else if (st === 'dorf') prog = 'Dorf erreicht. Die Stadt folgt im nächsten Update.';
+  if ($('stage-progress').innerHTML !== prog) {
+    $('stage-progress').innerHTML = prog;
+    $('lnk-next')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('ziel'); });
+  }
 }
 
-const ATTR_LABEL = { nahrung: 'Nahrung', wasser: 'Wasser', unterkunft: 'Unterkunft', sicherheit: 'Sicherheit', feuer: 'Feuer' };
+const ATTR_LABEL = { nahrung: 'Nahrung', wasser: 'Wasser', unterkunft: 'Unterkunft', sicherheit: 'Sicherheit', feuer: 'Feuer', gemeinschaft: 'Gemeinschaft', gesundheit: 'Gesundheit', handwerk: 'Werkstätten', bildung: 'Bildung & Markt' };
+const SAT_HINT = {
+  sicherheit: 'Feuer, Dornenhecke, viele Leute, später Wachen', unterkunft: 'genug Schlafplätze, im Winter Brennholz für die Häuser',
+  gesundheit: 'Brunnen, Heiler, wenig Kranke, später Badehaus', gemeinschaft: 'Versammlungsplatz, Feste, Bier, Taverne',
+  abwechslung: 'Wildkost, Gemüse und Brot gleichzeitig auf Vorrat', wohlstand: 'Kleidung, Töpferware und Werkzeug auf Vorrat', bildung: 'Schule mit Lehrer, Bibliothek',
+};
+function renderSat() {
+  const s = app.info.sat;
+  if (!s) return;
+  const rows = Object.entries(s.parts ?? {}).map(([k, v]) => `<div class="arow" title="${SAT_HINT[k] ?? ''}"><span>${SAT_LABEL[k] ?? k}</span><div class="bar"><i class="${v < 35 ? 'low' : v < 60 ? 'mid' : ''}" style="width:${v}%"></i></div><span class="v">${v}</span></div>`).join('');
+  const low = Object.entries(s.parts ?? {}).sort((a, b) => a[1] - b[1])[0];
+  $('sat-pop').innerHTML = `<h3>Zufriedenheit: ${s.total} von 100</h3>
+    <p class="hint" style="margin:0 0 6px">Durchschnitt aller Leute. Grundbedürfnisse (Hunger, Durst, Wärme, Kraft) zählen am meisten, dazu:</p>${rows}
+    ${low ? `<p class="hint">Am meisten fehlt: <b>${SAT_LABEL[low[0]]}</b> – ${SAT_HINT[low[0]] ?? ''}.</p>` : ''}
+    <p class="hint">Zufriedene Leute arbeiten schneller, bekommen Kinder und bleiben. Unter 28 ziehen sie weg.</p>`;
+}
 function renderAttractChip() {
   const a = app.info.attract;
   $('ui-attract').textContent = a.total;
@@ -625,11 +704,12 @@ function renderAttractChip() {
 }
 function renderAttract() {
   const a = app.info.attract;
-  const rows = Object.entries(ATTR_LABEL).map(([k, l]) => {
+  const rows = Object.entries(ATTR_LABEL).filter(([k]) => a.parts[k] != null).map(([k, l]) => {
     const v = a.parts[k] ?? 0;
     return `<div class="arow"><span>${l}</span><div class="bar"><i class="${v < 7 ? 'low' : v < 13 ? 'mid' : ''}" style="width:${v * 5}%"></i></div><span class="v">${Math.round(v)}/20</span></div>`;
   }).join('');
   $('attract-pop').innerHTML = `<h3>Attraktivität: ${a.total} von 100</h3>${rows}
+    ${['stamm', 'dorf', 'stadt'].includes(app.meta?.stage) ? `<p class="hint">${{ stamm: 'Jetzt kommen ganze Familien.', dorf: 'Jetzt kommen Handwerker, wenn es Werkstätten gibt.', stadt: 'Jetzt kommen Händler und Gelehrte.' }[app.meta.stage]}</p>` : ''}
     <p class="hint">Ab ${app.info.minAttract} kommen Wanderer vorbei. Sie bleiben nur, wenn genug Nahrung für alle für 3 Tage da ist${'.'}</p>`;
 }
 
@@ -647,20 +727,36 @@ async function ensureThumbs() {
   if (thumbsLoading) return;
   thumbsLoading = true;
   for (const k of Object.keys(app.data.buildings)) {
+    if (k.includes(':')) continue;
     if (!app.thumbs[k]) { try { app.thumbs[k] = await app.renderer.buildingThumb(k); } catch { app.thumbs[k] = ''; } }
   }
   thumbsLoading = false;
   if (!$('buildmenu').hidden) renderBuildMenu();
 }
 
+let buildCat = 'alle';
 function renderBuildMenu() {
   const B = app.data.buildings, R = app.data.resources;
   const stock = app.info?.stock ?? {};
-  const types = Object.keys(B).filter((k) => B[k].buildable !== false);
+  const gl = gameLike();
+  const village = ['stamm', 'dorf', 'stadt'].includes(gl.stage);
+  let types = Object.keys(B).filter((k) => B[k].buildable !== false && !k.includes(':'));
+  // Gebäude späterer Stufen erst zeigen, wenn die Stufe davor erreicht ist
+  types = types.filter((k) => (!B[k].stage && !B[k].req) || village);
+  const cats = app.data.categories ?? {};
+  const tabsHtml = village ? [['alle', 'Alle'], ...Object.entries(cats)].map(([k, n]) => `<button data-cat="${k}" class="${k === buildCat ? 'on' : ''}">${n}</button>`).join('') : '';
+  if ($('build-tabs').dataset.html !== tabsHtml) {
+    $('build-tabs').dataset.html = tabsHtml;
+    $('build-tabs').innerHTML = tabsHtml;
+    $('build-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { buildCat = b.dataset.cat; $('build-tabs').dataset.html = ''; renderBuildMenu(); }; });
+  }
+  if (village && buildCat !== 'alle') types = types.filter((k) => (B[k].cat ?? 'versorgung') === buildCat);
+  types.sort((a, b) => (!!lockReason(gl, a)) - (!!lockReason(gl, b)));
   if (types.some((k) => app.thumbs[k] == null)) ensureThumbs();
   const html = types.map((k) => {
     const d = B[k];
     let ok = true;
+    const lock = lockReason(gl, k);
     const cost = Object.entries(d.cost).map(([r, v]) => {
       const miss = (stock[r] ?? 0) < v;
       if (miss) ok = false;
@@ -668,12 +764,13 @@ function renderBuildMenu() {
     }).join('');
     const count = app.buildings.filter((b) => b.type === k).length;
     const maxed = d.max && count >= d.max;
-    if (maxed) ok = false;
+    if (maxed || lock) ok = false;
+    const prod = d.prod ? d.prod.slice(0, 1).map((r) => `${Object.entries(r.in).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ') || 'nichts'} → ${Object.entries(r.out).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ')}`).join('') : '';
     return `<button class="bcard" data-b="${k}"${ok ? '' : ' disabled'} title="${esc(d.desc)}">
       <img src="${app.thumbs[k] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}" alt="">
       <span class="bn">${esc(d.name)}${count ? ` <span class="hint">(${count})</span>` : ''}</span>
       <span class="cost">${cost}</span>
-      <span class="hint">${maxed ? `Höchstens ${d.max}× auf dieser Stufe` : `Bauzeit ca. ${d.work} h`}</span>
+      <span class="hint">${lock ? `🔒 ${esc(lock)}` : maxed ? `Höchstens ${d.max}×` : prod ? `${prod}` : `Bauzeit ca. ${d.work} h`}</span>
       <span class="bd">${esc(d.desc)}</span>
     </button>`;
   }).join('');
@@ -700,7 +797,91 @@ function stopPlacing() {
 }
 function ghostError(x, y) {
   if (!app.info) return 'Noch nicht bereit.';
-  return placeError({ world: app.world, game: { buildings: app.buildings, camp: app.info.camp } }, x, y);
+  return placeError({ world: app.world, stage: app.meta?.stage, game: { buildings: app.buildings, camp: app.info.camp } }, x, y, app.placing);
+}
+
+// ---------- Überblick ----------
+let ovTab = 'ziel';
+function openOverview(tab) {
+  if (tab) ovTab = tab;
+  document.querySelectorAll('.ov-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.ov === ovTab));
+  const hasEcon = !!app.data.economy;
+  document.querySelector('.ov-tabs [data-ov=wirtschaft]').hidden = !hasEcon;
+  document.querySelector('.ov-tabs [data-ov=gesellschaft]').hidden = !hasEcon;
+  $('overview').hidden = false;
+  $('sat-pop').hidden = true; $('attract-pop').hidden = true;
+  renderOverview();
+}
+async function renderOverview() {
+  app.ovAt = Date.now();
+  const d = await request({ type: 'overview' });
+  if (!d || $('overview').hidden) return;
+  const body = $('ov-body');
+  let html = '';
+  if (ovTab === 'ziel') {
+    const nextName = { stamm: 'Dorf', dorf: 'Stadt' }[d.stage];
+    if (d.next) {
+      html += `<p>Nächste Stufe: <b>${nextName}</b>. Das braucht ihr:</p><ul class="reqs">${d.next.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span>${esc(r.label)}${r.have ? ` <span class="hint">(jetzt ${esc(r.have)})</span>` : ''}</li>`).join('')}</ul>`;
+      html += d.stage === 'stamm'
+        ? '<p class="hint">Tipp: Viel Nahrung sammeln führt zur Entdeckung des Ackerbaus. Dann Felder im Frühling anlegen und Leuten „Feldarbeit“ geben. Ernte ist nach gut einem Monat. Einen Versammlungsplatz bauen.</p>'
+        : '<p class="hint">Tipp: Eine Schreibstube bauen und Leute auf „Schreiben & Forschen“ setzen. Mit Wissen Schrift und Münzgeld erforschen, dann Marktplatz und Schule bauen.</p>';
+    } else html += `<p>${d.stage === 'stadt' ? 'Ihr seid eine Stadt. Die nächste Phase (Nachbarvölker, Handel und Diplomatie) kommt mit dem nächsten Update.' : 'Ab dem Stamm siehst du hier, was für die nächste Stufe fehlt.'}</p>`;
+    html += `<div class="kpis"><div class="kpi"><b>${app.info.members}</b><span>Menschen</span></div><div class="kpi"><b>${app.info.sat?.total ?? '–'}</b><span>Zufriedenheit</span></div><div class="kpi"><b>${app.info.foodDays}</b><span>Tage Nahrung</span></div><div class="kpi"><b>${d.harvests}</b><span>Ernten</span></div><div class="kpi"><b>${d.stats?.joined ?? 0}</b><span>zugezogen</span></div><div class="kpi"><b>${d.stats?.died ?? 0}</b><span>gestorben</span></div></div>`;
+  } else if (ovTab === 'wissen') {
+    html += '<h3>Entdeckungen <span class="hint">(durch Tun: wer oft etwas macht, entdeckt Neues)</span></h3><div class="ov-grid">';
+    html += d.disc.map((t) => `<div class="tech${t.done ? ' done' : ''}${t.open ? '' : ' locked'}"><h4>${esc(t.name)}<span>${t.done ? '✓' : ''}</span></h4>
+      <div>${esc(t.desc)}</div><div class="un">Neu: ${esc(t.unlocks)}</div>
+      ${t.done ? '' : t.parts.map((p) => `<div class="hint">${esc(p.label)}: ${p.have} / ${p.need}</div><div class="bar"><i style="width:${Math.round(p.have / p.need * 100)}%"></i></div>`).join('')}</div>`).join('');
+    html += '</div>';
+    if (d.research.length) {
+      html += `<h3 style="margin-top:14px">Forschung <span class="hint">(ab dem Dorf: Wissen aus der Schreibstube · ${d.wissen} Wissen übrig · ${d.scholars} forschen gerade · Bildung im Schnitt ${d.edu})</span></h3><div class="ov-grid">`;
+      html += d.research.map((t) => `<div class="tech${t.done ? ' done' : ''}${t.cur ? ' cur' : ''}${t.avail ? '' : ' locked'}"><h4>${esc(t.name)}<span>${t.done ? '✓' : `${t.prog}/${t.cost}`}</span></h4>
+        <div>${esc(t.desc)}</div><div class="un">Neu: ${esc(t.unlocks)}</div>
+        ${t.done ? '' : `<div class="bar"><i style="width:${Math.round(t.prog / t.cost * 100)}%"></i></div>`}
+        ${!t.avail ? `<div class="hint">Braucht: ${esc(t.needs.join(', '))}</div>` : ''}
+        ${!t.done && t.avail && !t.cur && ['dorf', 'stadt'].includes(d.stage) ? `<button data-research="${t.key}">Erforschen</button>` : t.cur ? '<div class="hint">▶ wird erforscht</div>' : ''}</div>`).join('');
+      html += '</div>';
+      if (!['dorf', 'stadt'].includes(d.stage)) html += '<p class="hint">Forschung beginnt mit dem Dorf (Schreibstube).</p>';
+    }
+  } else if (ovTab === 'wirtschaft') {
+    const e = d.econ;
+    if (!e) html += '<p>Noch keine Geldwirtschaft. Erforsche <b>Münzgeld</b> und baue einen <b>Marktplatz</b>. Bis dahin wird geteilt: alles kommt ins gemeinsame Lager.</p>';
+    else {
+      html += `<div class="kpis"><div class="kpi"><b>🪙 ${e.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${e.pool}</b><span>Händlerkasse (Markt)</span></div><div class="kpi"><b>${e.money}</b><span>Ersparnisse der Leute</span></div><div class="kpi"><b>${e.index}</b><span>Preisindex (100 = normal)</span></div><div class="kpi"><b>${e.gini}</b><span>Ungleichheit (Gini 0–1)</span></div></div>`;
+      html += `<div class="taxrow"><span>Steuer</span><input type="range" id="in-tax" min="0" max="50" step="1" value="${e.tax}"><b id="tax-v">${e.tax} %</b></div>
+        <p class="hint">Steuer wird auf jedes Einkommen fällig und füllt die Staatskasse. Daraus bekommen Bauleute, Heiler, Lehrer, Schreiber und Wachen ihren Lohn. Leere Kasse: diese arbeiten langsamer und sind unzufrieden. Hohe Steuer ärgert Handwerker und Elite.</p>`;
+      if (e.hist?.length > 1) html += sparkline(e.hist);
+      html += `<table class="goods"><tr><th>Gut</th><th>Vorrat</th><th>Verbrauch/Tag</th><th>Preis</th><th>Grundpreis</th></tr>${e.goods.filter((x) => x.stock > 0 || x.use > 0).map((x) => {
+        const r = x.price / x.base;
+        return `<tr><td>${resIcon(x.k)} ${esc(x.name)}</td><td>${x.stock}</td><td>${x.use}</td><td class="${r > 1.15 ? 'up' : r < 0.87 ? 'down' : ''}">${x.price.toFixed(2)}</td><td>${x.base}</td></tr>`;
+      }).join('')}</table><p class="hint">Preise steigen, wenn ein Gut knapp ist (wenig Vorrat, viel Verbrauch). Teure Güter locken mehr Leute in diese Arbeit.</p>`;
+    }
+  } else if (ovTab === 'gesellschaft') {
+    const e = d.econ;
+    if (!e) html += '<p>Schichten entstehen mit der Geldwirtschaft (Marktplatz).</p>';
+    else {
+      html += `<div class="cls head"><span></span><span>Schicht</span><span>Leute</span><span>Zufrieden</span><span>Taler ⌀</span><span>Bildung ⌀</span></div>`;
+      html += Object.values(e.classes).map((c) => `<div class="cls"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span><span>${c.n}</span><span>${c.mood ?? '–'}</span><span>${c.coins}</span><span>${c.edu}</span></div>`).join('');
+      html += `<p class="hint">Die Schicht ergibt sich aus der Arbeit, die jemand meistens macht. Wer viel mehr Geld hat als die anderen, gehört zur Elite. Bauern leiden unter hoher Ungleichheit (Gini über 0,35), Handwerker unter Steuern über 20 %, Gelehrte wollen eine Bibliothek, die Elite gute Häuser.</p>
+        <p class="hint">Die Kleidung der Figuren zeigt ihre Schicht.</p>`;
+    }
+  }
+  body.innerHTML = html;
+  body.querySelectorAll('[data-research]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'research', tech: b.dataset.research }); setTimeout(renderOverview, 200); }; });
+  const tax = $('in-tax');
+  if (tax) {
+    tax.oninput = () => { $('tax-v').textContent = tax.value + ' %'; };
+    tax.onchange = () => { sendCmd({ type: 'tax', value: +tax.value }); };
+    tax.onpointerdown = () => { app.ovAt = Date.now() + 60000; };
+    tax.onpointerup = () => { app.ovAt = Date.now(); };
+  }
+}
+function sparkline(hist) {
+  const W = 600, H = 60;
+  const xs = (i) => (i / (hist.length - 1)) * W;
+  const mk = (key, color, max) => `<polyline fill="none" stroke="${color}" stroke-width="2" points="${hist.map((h, i) => `${xs(i).toFixed(1)},${(H - 4 - (h[key] / max) * (H - 8)).toFixed(1)}`).join(' ')}"/>`;
+  const maxT = Math.max(10, ...hist.map((h) => h.t)), maxI = Math.max(150, ...hist.map((h) => h.i));
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${mk('t', '#e0b84a', maxT)}${mk('i', '#7fb0e0', maxI)}</svg><p class="hint" style="margin-top:-6px"><span style="color:#e0b84a">■</span> Staatskasse · <span style="color:#7fb0e0">■</span> Preisindex (letzte ${hist.length} Tage)</p>`;
 }
 
 // ---------- Ereignisse ----------
@@ -711,10 +892,22 @@ function onGameEvent(ev) {
     case 'joined': toast(ev.text); logEvent(ev.text, 'good'); break;
     case 'rejected': case 'left': case 'collapse': toast(ev.text, true); logEvent(ev.text, 'bad'); if (ev.k === 'collapse') showTip(ev.text); break;
     case 'wanderer': case 'hunt': logEvent(ev.text, ev.k === 'hunt' ? 'good' : 'info'); if (ev.k === 'wanderer') toast(ev.text); break;
+    case 'birth': case 'healed': case 'harvest': case 'fest': logEvent(ev.text, 'good'); if (ev.k !== 'harvest' && ev.k !== 'healed') toast(ev.text); break;
+    case 'sick': logEvent(ev.text, 'bad'); break;
+    case 'death': logEvent(ev.text, 'bad'); toast(ev.text, true); break;
+    case 'discovery': {
+      logEvent(ev.text, 'good');
+      $('stage-title').textContent = ev.tech && app.data.research?.[ev.tech] ? 'Forschung abgeschlossen' : 'Entdeckung';
+      $('stage-text').textContent = ev.text;
+      $('stagebox').hidden = false;
+      setSpeed(0);
+      if (!$('buildmenu').hidden) renderBuildMenu();
+      break;
+    }
     case 'built': logEvent(ev.text, 'good'); toast(ev.text); if (app.selTile) showTile(app.selTile); break;
     case 'stage': {
       logEvent(ev.text, 'good');
-      $('stage-title').textContent = ev.stage === 'stamm' ? 'Ein Stamm ist entstanden' : 'Eine Sippe entsteht';
+      $('stage-title').textContent = { stamm: 'Ein Stamm ist entstanden', dorf: 'Ein Dorf ist entstanden', stadt: 'Eine Stadt ist entstanden', sippe: 'Eine Sippe entsteht' }[ev.stage] ?? 'Neue Stufe';
       $('stage-text').textContent = ev.text;
       $('stagebox').hidden = false;
       setSpeed(0);
@@ -830,7 +1023,7 @@ async function renderSaveList() {
   const items = list.filter((s) => s.kind === app.saveTab);
   const counts = { manual: 0, auto: 0, milestone: 0 };
   list.forEach((s) => counts[s.kind]++);
-  document.querySelectorAll('.tabs button').forEach((b) => {
+  document.querySelectorAll('#saves .tabs button').forEach((b) => {
     const base = { manual: 'Eigene', auto: 'Autosaves', milestone: 'Meilensteine' }[b.dataset.tab];
     b.textContent = `${base} (${counts[b.dataset.tab]})`;
   });

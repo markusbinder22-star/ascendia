@@ -1,0 +1,170 @@
+{
+  "_info": "Spieldaten Stamm → Dorf (Phase 2). Wird zu phase1.json dazugemischt. Zeit in Spielstunden, Mengen pro Arbeitsgang. 'prod' = Rezepte (erstes machbares wird genommen), 'req' = nötige Entdeckung, 'stage' = ab Stufe.",
+  "resources": {
+    "kraeuter": { "name": "Kräuter", "icon": "🌿", "base": 60, "hint": "Heilkräuter aus Wald und Wiese, für den Heiler" },
+    "getreide": { "name": "Getreide", "icon": "svg", "hint": "Vom Feld. Lange haltbar, notfalls als Brei essbar; besser zu Mehl, Brot und Bier", "base": 20, "food": 0.6, "spoil": 0.004 },
+    "gemuese": { "name": "Gemüse", "icon": "🥕", "hint": "Aus dem Garten. Abwechslung schützt vor Krankheit", "base": 20, "food": 0.9, "spoil": 0.035 },
+    "mehl": { "name": "Mehl", "icon": "svg", "hint": "Aus der Mühle, für die Bäckerei", "base": 15, "spoil": 0.01 },
+    "brot": { "name": "Brot", "icon": "🍞", "hint": "Sättigt mehr als Wildkost", "base": 20, "food": 1.4, "spoil": 0.05 },
+    "bier": { "name": "Bier", "icon": "🍺", "hint": "Für Feste und den Feierabend: Gemeinschaft", "spoil": 0.01 },
+    "lehm": { "name": "Lehm", "icon": "svg", "hint": "Aus der Lehmgrube am Wasser, für Töpferei und Lehmhäuser" },
+    "keramik": { "name": "Töpferware", "icon": "🏺", "hint": "Krüge und Schalen: Wohlstand, Vorräte halten länger" },
+    "bretter": { "name": "Bretter", "icon": "svg", "hint": "Aus dem Sägeplatz, für bessere Gebäude" },
+    "werkzeug": { "name": "Werkzeug", "icon": "svg", "hint": "Macht alle schneller. Nutzt sich ab" },
+    "leder": { "name": "Leder", "icon": "svg", "hint": "Gegerbte Felle, für Kleidung" },
+    "stoff": { "name": "Stoff", "icon": "🧵", "hint": "Gewebte Fasern, für Kleidung" },
+    "kleidung": { "name": "Kleidung", "icon": "👕", "hint": "Hält warm und zählt zum Wohlstand. Nutzt sich ab" },
+    "medizin": { "name": "Heiltrank", "icon": "🍵", "hint": "Vom Heiler: Kranke werden schneller gesund" }
+  },
+  "jobs": {
+    "feld": { "name": "Feldarbeit", "desc": "Sät, pflegt und erntet Felder und Gärten.", "req": "ackerbau" },
+    "handwerk": { "name": "Handwerk", "desc": "Arbeitet in Werkstätten (Mühle, Bäckerei, Töpferei …), wo gerade etwas gebraucht wird.", "stage": "stamm" },
+    "kraeuter": { "name": "Kräuter suchen", "desc": "Sammelt Heilkräuter in Wald und Wiese.", "stage": "stamm" },
+    "heilen": { "name": "Heilen", "desc": "Pflegt Kranke in der Heilerhütte und braut Heiltränke.", "req": "heilkunde" }
+  },
+  "categories": {
+    "wohnen": "Wohnen",
+    "nahrung": "Nahrung",
+    "handwerk": "Handwerk",
+    "versorgung": "Versorgung",
+    "gemeinschaft": "Gemeinschaft",
+    "wissen": "Wissen & Handel"
+  },
+  "buildingCategory": {
+    "feuerstelle": "versorgung", "laubhuette": "wohnen", "huette": "wohnen", "vorratsgrube": "nahrung",
+    "wassergestell": "versorgung", "trockengestell": "nahrung", "dornenhecke": "versorgung"
+  },
+  "buildings": {
+    "versammlungsplatz": {
+      "name": "Versammlungsplatz", "cat": "gemeinschaft", "stage": "stamm",
+      "desc": "Platz mit Feuer, Sitzstämmen und Ahnenpfahl. Hier wird beraten und gefeiert: Gemeinschaft. Nötig für das Dorf.",
+      "cost": { "holz": 15, "stein": 10 }, "work": 8, "max": 1, "community": 35
+    },
+    "feld": {
+      "name": "Getreidefeld", "cat": "nahrung", "req": "ackerbau", "tight": true,
+      "desc": "Im Frühling säen (bis Mitte Sommer), wächst ca. 35 Tage, dann ernten. Frost im Winter vernichtet unreife Saat. Getreide hält lange.",
+      "cost": { "holz": 2 }, "work": 2, "crop": { "res": "getreide", "yield": 30, "days": 35, "sowUntil": 50, "sowWork": 2, "harvestWork": 3 }
+    },
+    "garten": {
+      "name": "Gemüsegarten", "cat": "nahrung", "req": "ackerbau", "tight": true,
+      "desc": "Beete mit Rüben, Kohl und Bohnen. Kurze Ernte (ca. 18 Tage), mehrmals im Jahr. Abwechslung beim Essen schützt vor Krankheit.",
+      "cost": { "holz": 4, "fasern": 2 }, "work": 3, "crop": { "res": "gemuese", "yield": 16, "days": 18, "sowUntil": 78, "sowWork": 1.5, "harvestWork": 2 }
+    },
+    "kornspeicher": {
+      "name": "Kornspeicher", "cat": "nahrung", "req": "ackerbau",
+      "desc": "Speicher auf Stelzen, schützt vor Mäusen und Nässe. Viel Platz für Getreide, Mehl, Brot und Gemüse.",
+      "cost": { "holz": 24, "stein": 10 }, "work": 12, "storage": { "getreide": 160, "mehl": 60, "brot": 60, "gemuese": 60 }
+    },
+    "muehle": {
+      "name": "Mühle", "cat": "nahrung", "req": "ackerbau",
+      "desc": "Ein Mahlstein wird im Kreis gezogen: Getreide wird zu Mehl.",
+      "cost": { "holz": 12, "stein": 16 }, "work": 10, "prod": [{ "in": { "getreide": 3 }, "out": { "mehl": 2 }, "h": 2 }]
+    },
+    "baeckerei": {
+      "name": "Bäckerei", "cat": "nahrung", "req": "ackerbau",
+      "desc": "Lehmofen: Mehl und Holz werden zu Brot. Brot sättigt mehr als Wildkost.",
+      "cost": { "holz": 14, "stein": 12 }, "work": 10, "prod": [{ "in": { "mehl": 2, "holz": 1 }, "out": { "brot": 5 }, "h": 3 }]
+    },
+    "brauerei": {
+      "name": "Brauerei", "cat": "gemeinschaft", "req": "toepferei",
+      "desc": "Aus Getreide und Wasser wird in Tonkrügen Bier. Für Feste und den Feierabend.",
+      "cost": { "holz": 12, "lehm": 8, "keramik": 2 }, "work": 10, "prod": [{ "in": { "getreide": 2, "wasser": 2 }, "out": { "bier": 3 }, "h": 4 }]
+    },
+    "lehmgrube": {
+      "name": "Lehmgrube", "cat": "handwerk", "stage": "stamm", "nearWater": 3,
+      "desc": "Am Ufer wird Lehm gestochen. Muss nahe an Fluss, See oder Sumpf liegen.",
+      "cost": { "holz": 6 }, "work": 4, "prod": [{ "in": {}, "out": { "lehm": 3 }, "h": 3 }]
+    },
+    "toepferei": {
+      "name": "Töpferei", "cat": "handwerk", "req": "toepferei",
+      "desc": "Drehscheibe und Brennofen: Lehm wird zu Krügen und Schalen. Töpferware ist Wohlstand und lässt Vorräte langsamer verderben.",
+      "cost": { "holz": 10, "stein": 8, "lehm": 6 }, "work": 10, "prod": [{ "in": { "lehm": 2, "holz": 1 }, "out": { "keramik": 2 }, "h": 4 }]
+    },
+    "saegeplatz": {
+      "name": "Sägeplatz", "cat": "handwerk", "req": "werkzeug",
+      "desc": "Stämme werden auf dem Sägebock zu Brettern gesägt.",
+      "cost": { "holz": 12, "stein": 4 }, "work": 8, "prod": [{ "in": { "holz": 3 }, "out": { "bretter": 2 }, "h": 2 }]
+    },
+    "werkbank": {
+      "name": "Werkzeugmacher", "cat": "handwerk", "req": "werkzeug",
+      "desc": "Steinbeile, Hacken und Messer. Werkzeug macht alle Arbeit schneller (+25 %), nutzt sich aber ab.",
+      "cost": { "holz": 10, "stein": 10 }, "work": 8, "prod": [{ "in": { "holz": 1, "stein": 2 }, "out": { "werkzeug": 1 }, "h": 4 }]
+    },
+    "gerberei": {
+      "name": "Gerberei", "cat": "handwerk", "req": "gerben",
+      "desc": "Felle werden in Gruben mit Wasser und Rinde zu Leder gegerbt.",
+      "cost": { "holz": 10, "stein": 6 }, "work": 8, "prod": [{ "in": { "felle": 1, "wasser": 1 }, "out": { "leder": 2 }, "h": 4 }]
+    },
+    "weberei": {
+      "name": "Weberei", "cat": "handwerk", "req": "weben",
+      "desc": "Am Webstuhl werden Fasern zu Stoff.",
+      "cost": { "holz": 12, "fasern": 6 }, "work": 8, "prod": [{ "in": { "fasern": 3 }, "out": { "stoff": 1 }, "h": 3 }]
+    },
+    "schneiderei": {
+      "name": "Schneiderei", "cat": "handwerk", "req": "weben",
+      "desc": "Näht Kleidung aus Stoff und Leder. Kleidung hält warm und zählt zum Wohlstand.",
+      "cost": { "holz": 10, "fasern": 4, "stein": 4 }, "work": 8,
+      "prod": [
+        { "in": { "stoff": 1, "leder": 1 }, "out": { "kleidung": 2 }, "h": 4 },
+        { "in": { "leder": 2 }, "out": { "kleidung": 1 }, "h": 4 },
+        { "in": { "stoff": 2 }, "out": { "kleidung": 1 }, "h": 4 }
+      ]
+    },
+    "heiler": {
+      "name": "Heilerhütte", "cat": "versorgung", "req": "heilkunde",
+      "desc": "Der Heiler braut aus Kräutern Heiltränke und pflegt Kranke. Kranke werden viel schneller gesund.",
+      "cost": { "holz": 12, "fasern": 6, "stein": 4 }, "work": 8, "prod": [{ "in": { "kraeuter": 2, "wasser": 1 }, "out": { "medizin": 2 }, "h": 3 }], "job": "heilen"
+    },
+    "brunnen": {
+      "name": "Brunnen", "cat": "versorgung", "req": "werkzeug",
+      "desc": "Sauberes Wasser mitten im Dorf: niemand muss mehr zum Fluss, deutlich weniger Krankheiten.",
+      "cost": { "stein": 20, "holz": 6 }, "work": 10, "well": true, "max": 3
+    },
+    "lehmhaus": {
+      "name": "Lehmhaus", "cat": "wohnen", "req": "toepferei",
+      "desc": "Haus aus Lehmziegeln mit Strohdach und Herd. Schlafplatz für 5, sehr warm. Braucht im Winter etwas Brennholz.",
+      "cost": { "holz": 14, "lehm": 18, "stein": 6 }, "work": 16, "beds": 5, "shelter": 0.92
+    }
+  },
+  "techs": {
+    "ackerbau": { "name": "Ackerbau", "desc": "Wer viele Beeren und Samen sammelt, merkt, dass sie dort wieder austreiben, wo sie hinfallen.", "by": { "nahrung": 150 }, "stage": "stamm", "unlocks": "Getreidefeld, Gemüsegarten, Kornspeicher, Mühle, Bäckerei, Feldarbeit" },
+    "werkzeug": { "name": "Werkzeug", "desc": "Wer oft Holz und Stein bearbeitet, lernt, bessere Klingen und Beile zu schlagen.", "by": { "holz": 80, "stein": 40 }, "stage": "stamm", "unlocks": "Werkzeugmacher, Sägeplatz, Brunnen" },
+    "toepferei": { "name": "Töpferei", "desc": "Lehm am Feuer wird hart. Für Getreide braucht man dichte Gefäße.", "by": { "lehm": 12, "getreide": 10 }, "stage": "stamm", "unlocks": "Töpferei, Lehmhaus, Brauerei" },
+    "weben": { "name": "Weben", "desc": "Aus vielen gedrehten Fasern entstehen Schnüre, aus Schnüren Stoff.", "by": { "fasern": 60 }, "stage": "stamm", "unlocks": "Weberei, Schneiderei" },
+    "gerben": { "name": "Gerben", "desc": "Felle, die in Wasser mit Rinde liegen, werden weich und halten länger.", "by": { "felle": 5 }, "stage": "stamm", "unlocks": "Gerberei" },
+    "heilkunde": { "name": "Heilkunde", "desc": "Wer Kranke pflegt und Kräuter kennt, lernt, welche helfen.", "by": { "krank": 4, "kraeuter": 6 }, "stage": "stamm", "unlocks": "Heilerhütte, Heilen" }
+  },
+  "counterNames": { "nahrung": "Nahrung gesammelt", "holz": "Holz gefällt", "stein": "Steine gebrochen", "lehm": "Lehm gestochen", "getreide": "Getreide geerntet", "fasern": "Fasern gesammelt", "felle": "Felle erbeutet", "krank": "Krankheitstage gepflegt", "kraeuter": "Kräuter gesammelt" },
+  "stages": {
+    "dorf": {
+      "_info": "Aufstieg Stamm → Dorf",
+      "people": 12, "techs": ["ackerbau"], "buildings": ["versammlungsplatz"], "harvests": 1, "satisfaction": 50,
+      "text": "Ihr seid sesshaft geworden: Felder, ein Versammlungsplatz und genug Menschen. Aus dem Stamm ist ein Dorf geworden! Jetzt kommen Handwerker, wenn es Werkstätten und Rohstoffe gibt."
+    }
+  },
+  "village": {
+    "_info": "Werte für Stamm und Dorf. campRadius = wie weit vom Lager gebaut werden darf, je Stufe.",
+    "campRadius": { "einzelperson": 10, "sippe": 10, "stamm": 14, "dorf": 19, "stadt": 26 },
+    "toolBonus": 0.25,
+    "toolWearPerPersonDay": 0.012,
+    "clothWearPerPersonDay": 0.006,
+    "potteryWearPerPersonDay": 0.003,
+    "houseWoodPerDayCold": 0.5,
+    "birthChancePerDay": 0.035,
+    "birthMinFoodDays": 5,
+    "childYears": 1,
+    "festCostFoodPerPerson": 2,
+    "festDays": 5,
+    "festCooldownDays": 12,
+    "disease": {
+      "_info": "Grundrisiko pro Person und Tag, mal Faktoren. sev = Gesundheitsverlust pro Stunde",
+      "base": 0.006,
+      "crowd": 0.8, "noWell": 0.6, "riverOnly": 0.3, "monotone": 0.6, "winter": 0.7, "contagion": 0.05,
+      "kinds": {
+        "husten": { "name": "Husten", "sev": 0.25, "days": 4 },
+        "fieber": { "name": "Fieber", "sev": 0.6, "days": 5 },
+        "ruhr": { "name": "Ruhr", "sev": 0.9, "days": 4 }
+      }
+    }
+  }
+}

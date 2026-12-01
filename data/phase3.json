@@ -1,0 +1,89 @@
+{
+  "_info": "Spieldaten Dorf → Stadt (Phase 3): Forschung, Geld und Markt, Schichten, Bildung. Wird zu phase1/phase2 dazugemischt.",
+  "jobs": {
+    "forschen": { "name": "Schreiben & Forschen", "desc": "Arbeitet in der Schreibstube und sammelt Wissen für die Forschung.", "stage": "dorf" },
+    "lehren": { "name": "Lehren", "desc": "Unterrichtet in der Schule. Bildung macht produktiver und ermöglicht Gelehrte.", "req": "schrift" },
+    "wache": { "name": "Wache", "desc": "Geht Streife: weniger Diebstahl und Streit, mehr Sicherheit. Bekommt Lohn aus der Staatskasse.", "req": "recht" }
+  },
+  "buildings": {
+    "schreibstube": {
+      "name": "Schreibstube", "cat": "wissen", "stage": "dorf",
+      "desc": "Älteste und Schreiber halten fest, was das Dorf weiß. Erzeugt Wissen für die Forschung (Arbeit: Schreiben & Forschen).",
+      "cost": { "holz": 16, "bretter": 10, "lehm": 10 }, "work": 14, "max": 2, "job": "forschen", "workers": 2
+    },
+    "markt": {
+      "name": "Marktplatz", "cat": "wissen", "req": "muenzgeld",
+      "desc": "Stände mit Sonnensegeln. Mit dem Markt beginnt die Geldwirtschaft: Preise aus Angebot und Nachfrage, Löhne, Steuern.",
+      "cost": { "holz": 16, "bretter": 12, "stein": 10, "stoff": 4 }, "work": 14, "max": 1, "market": true
+    },
+    "schule": {
+      "name": "Schule", "cat": "wissen", "req": "schrift",
+      "desc": "Ein Lehrer unterrichtet bis zu 12 Kinder und Erwachsene. Bildung macht produktiver und forscht besser.",
+      "cost": { "bretter": 16, "lehm": 12, "stein": 8 }, "work": 16, "job": "lehren", "workers": 1, "seats": 12
+    },
+    "bibliothek": {
+      "name": "Bibliothek", "cat": "wissen", "req": "mathematik",
+      "desc": "Tontafeln und Schriftrollen: +50 % Forschung, Gelehrte sind zufriedener.",
+      "cost": { "bretter": 20, "stein": 20, "keramik": 8 }, "work": 20, "max": 1
+    },
+    "fachwerkhaus": {
+      "name": "Fachwerkhaus", "cat": "wohnen", "req": "baukunst",
+      "desc": "Zweistöckiges Haus aus Balken, Lehm und Ziegeldach. Schlafplatz für 8, warm und angesehen.",
+      "cost": { "bretter": 18, "lehm": 14, "stein": 10 }, "work": 18, "beds": 8, "shelter": 0.96, "prestige": true
+    },
+    "badehaus": {
+      "name": "Badehaus", "cat": "versorgung", "req": "hygiene",
+      "desc": "Warmes Wasser und Seife: deutlich weniger Krankheiten im ganzen Ort. Verbraucht Holz und Wasser.",
+      "cost": { "stein": 24, "bretter": 10, "keramik": 4 }, "work": 18, "max": 1, "bath": true
+    },
+    "taverne": {
+      "name": "Taverne", "cat": "gemeinschaft", "req": "muenzgeld",
+      "desc": "Abends treffen sich die Leute auf ein Bier: Freizeit und Gemeinschaft. Braucht Bier.",
+      "cost": { "bretter": 14, "stein": 8, "keramik": 4 }, "work": 14, "max": 2, "tavern": true
+    },
+    "wache": {
+      "name": "Wachhaus", "cat": "versorgung", "req": "recht",
+      "desc": "Stadtwache mit Glocke. Zwei Wachen gehen Streife: Sicherheit, weniger Diebstahl. Lohn aus der Staatskasse.",
+      "cost": { "bretter": 12, "stein": 16 }, "work": 14, "max": 2, "job": "wache", "workers": 2
+    }
+  },
+  "research": {
+    "schrift": { "name": "Schrift", "cost": 120, "desc": "Zeichen für Zahlen und Namen. Grundlage für Verwaltung und Stadt.", "unlocks": "Schule, Lehren" },
+    "muenzgeld": { "name": "Münzgeld", "cost": 180, "needs": ["schrift"], "desc": "Kleine Metallstücke mit festem Wert ersetzen den Tausch.", "unlocks": "Marktplatz, Taverne, Geldwirtschaft" },
+    "mathematik": { "name": "Mathematik", "cost": 200, "needs": ["schrift"], "desc": "Rechnen, Messen, Planen: Handwerk +10 %.", "unlocks": "Bibliothek, +10 % Handwerk" },
+    "recht": { "name": "Recht", "cost": 200, "needs": ["schrift"], "desc": "Geschriebene Regeln statt Faustrecht.", "unlocks": "Wachhaus, Wache" },
+    "baukunst": { "name": "Baukunst", "cost": 260, "needs": ["mathematik"], "desc": "Fachwerk, Balken und Ziegel: größere Häuser, Bauen +25 %.", "unlocks": "Fachwerkhaus, +25 % Bauen" },
+    "hygiene": { "name": "Hygiene", "cost": 240, "needs": ["schrift", "heilkunde"], "desc": "Sauberkeit verhindert Krankheit: −25 % Krankheiten.", "unlocks": "Badehaus, −25 % Krankheit" }
+  },
+  "stages": {
+    "stadt": {
+      "people": 30, "research": ["schrift", "muenzgeld"], "buildings": ["markt", "schule", "kornspeicher"], "satisfaction": 55, "foodDays": 5,
+      "text": "Schrift, Geld, ein Markt und eine Schule: Aus dem Dorf ist eine Stadt geworden! Jetzt zählen Schichten, Löhne, Steuern und Bildung."
+    }
+  },
+  "economy": {
+    "_info": "Grundpreise in Talern pro Einheit. Preise bewegen sich mit Angebot (Vorrat) und Nachfrage (Verbrauch der letzten Tage). k dämpft die Schwankung.",
+    "base": {
+      "nahrung": 1, "wasser": 0.2, "holz": 0.8, "stein": 0.9, "fasern": 0.6, "felle": 3, "kraeuter": 1.2,
+      "getreide": 1.2, "gemuese": 1.4, "mehl": 2.2, "brot": 1.3, "bier": 2.5, "lehm": 0.6, "keramik": 4,
+      "bretter": 2.2, "werkzeug": 8, "leder": 4, "stoff": 5, "kleidung": 11, "medizin": 6
+    },
+    "k": 0.2,
+    "minFactor": 0.4,
+    "maxFactor": 3,
+    "startCoinsPerPerson": 15,
+    "startPool": 40,
+    "startTreasury": 60,
+    "taxDefault": 20,
+    "publicWagePerHour": 0.2,
+    "publicJobs": ["bauen", "heilen", "lehren", "forschen", "wache"]
+  },
+  "classes": {
+    "_info": "Schichten ab der Stadt. Wer welchen Beruf hat, gehört zu einer Schicht; die Reichsten bilden die Elite.",
+    "bauern": { "name": "Bauern & Sammler", "color": "#a07850", "jobs": ["sammeln", "jagen", "fischen", "holz", "stein", "fasern", "wasser", "feld", "kraeuter", "auto", "frei"] },
+    "handwerker": { "name": "Handwerker & Händler", "color": "#4f7aa8", "jobs": ["handwerk", "bauen", "wache"] },
+    "gelehrte": { "name": "Gelehrte", "color": "#8a3a4a", "jobs": ["forschen", "lehren", "heilen"] },
+    "elite": { "name": "Elite", "color": "#7a4fa0", "jobs": [] }
+  },
+  "education": { "perDayStudent": 1.5, "perDayChild": 3 }
+}

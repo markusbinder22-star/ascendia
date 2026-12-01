@@ -23,6 +23,11 @@
     <button id="btn-attract" class="attract" title="Attraktivität deines Lagers: Ab einem Schwellenwert kommen Wanderer.">
       <span class="lbl">Attraktivität</span><span class="attract-row"><span id="ui-attract">0</span><span class="mini-bar"><i id="ui-attract-bar"></i><b id="ui-attract-min"></b></span></span>
     </button>
+    <button id="btn-sat" class="attract" hidden title="Zufriedenheit deiner Leute: bestimmt Arbeitstempo, Geburten und ob Leute bleiben.">
+      <span class="lbl">Zufriedenheit</span><span class="attract-row"><span id="ui-sat">0</span><span class="mini-bar"><i id="ui-sat-bar"></i></span></span>
+    </button>
+    <button id="btn-money" class="stat money" hidden title="Staatskasse (Taler). Klick: Wirtschaft"><span class="lbl">Staatskasse</span><span id="ui-money">0</span></button>
+    <button id="btn-overview" class="ov" hidden title="Überblick: Wissen, Wirtschaft, Gesellschaft (U)">📜 Überblick</button>
     <div class="speed" role="group" aria-label="Spielgeschwindigkeit">
       <button data-speed="0" class="on" title="Pause (Leertaste)">❚❚</button>
       <button data-speed="1" title="Normal (1)">▶</button>
@@ -47,6 +52,21 @@
 
   <!-- Attraktivität (aufklappbar) -->
   <div id="attract-pop" class="pop" hidden></div>
+  <div id="sat-pop" class="pop" hidden></div>
+
+  <!-- Überblick: Wissen, Wirtschaft, Gesellschaft -->
+  <div id="overview" class="modal" hidden>
+    <div class="panel ov-panel">
+      <div class="panel-head"><h2>Überblick</h2><button class="close" id="btn-ov-close" aria-label="Schließen">✕</button></div>
+      <div class="tabs ov-tabs" role="tablist">
+        <button data-ov="ziel" class="on">Nächste Stufe</button>
+        <button data-ov="wissen">Wissen</button>
+        <button data-ov="wirtschaft">Wirtschaft</button>
+        <button data-ov="gesellschaft">Gesellschaft</button>
+      </div>
+      <div id="ov-body"></div>
+    </div>
+  </div>
 
   <!-- Vorrat + Bauen -->
   <div id="bottombar" hidden>
@@ -57,6 +77,7 @@
   <!-- Baumenü -->
   <div id="buildmenu" class="pop" hidden>
     <div class="panel-head"><h2>Bauen</h2><button class="close" id="btn-build-close" aria-label="Schließen">✕</button></div>
+    <div class="tabs build-tabs" id="build-tabs"></div>
     <div id="build-list"></div>
     <p class="hint">Gebäude auswählen, dann einen Platz nahe dem Lager anklicken. Rechtsklick oder Esc bricht ab.</p>
   </div>
@@ -126,7 +147,7 @@
         <button id="btn-menu-saves">Spielstand laden</button>
         <button id="btn-import">Datei importieren</button>
       </div>
-      <p class="foot">Phase 1 · Vom Einzelnen zum Stamm · <span id="ui-version"></span></p>
+      <p class="foot">Phase 3 · Vom Stamm über das Dorf zur Stadt · <span id="ui-version"></span></p>
     </div>
   </div>
 

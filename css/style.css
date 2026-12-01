@@ -255,3 +255,59 @@ label { display: grid; gap: 4px; font-size: 13px; }
 #paused { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 13; background: var(--accent); color: var(--accent-ink); font-weight: 600; border-radius: 20px; padding: 7px 16px; box-shadow: 0 6px 20px #0008; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { filter: brightness(1.15); } }
 .ico { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
+
+/* ---------- Phase 2/3 ---------- */
+#sat-pop { top: 54px; left: 50%; transform: translateX(-50%); width: 340px; }
+#sat-pop h3 { margin: 0 0 6px; font-size: 14px; }
+#sat-pop .arow { grid-template-columns: 150px 1fr 34px; }
+.money { cursor: pointer; background: none; border: none; color: inherit; text-align: left; padding: 0 4px; }
+.ov { padding: 5px 10px; white-space: nowrap; }
+.ov-panel { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 60px); overflow: auto; }
+.ov-tabs, .build-tabs { margin-bottom: 10px; flex-wrap: wrap; }
+.build-tabs button { font-size: 12px; padding: 4px 10px; }
+.ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.tech { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); font-size: 12.5px; line-height: 1.4; }
+.tech h4 { margin: 0 0 4px; font-size: 13.5px; display: flex; justify-content: space-between; gap: 6px; }
+.tech.done { border-color: var(--good); }
+.tech.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.tech.locked { opacity: .55; }
+.tech .un { color: var(--muted); }
+.tech .bar { margin: 5px 0 2px; }
+.tech button { margin-top: 6px; font-size: 12px; padding: 4px 10px; }
+.reqs { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.reqs li { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.reqs li .ok { color: var(--good); font-weight: 700; width: 1.2em; }
+.reqs li .no { color: var(--muted); width: 1.2em; }
+table.goods { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+table.goods th, table.goods td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+table.goods th:first-child, table.goods td:first-child { text-align: left; }
+.up { color: var(--bad); } .down { color: var(--good); }
+.kpis { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.kpi { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 110px; }
+.kpi b { display: block; font-size: 18px; }
+.kpi span { font-size: 11px; color: var(--muted); }
+.taxrow { display: flex; gap: 10px; align-items: center; margin: 6px 0 12px; font-size: 13px; }
+.taxrow input { flex: 1; }
+.cls { display: grid; grid-template-columns: 14px 1fr repeat(4, 64px); gap: 6px; align-items: center; font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.cls .dot { width: 12px; height: 12px; border-radius: 3px; }
+.cls.head { color: var(--muted); font-size: 11px; }
+.spark { width: 100%; height: 60px; display: block; margin: 4px 0 10px; }
+.pcard.compact .needs { display: none; }
+.pcard .tag { font-size: 10px; border-radius: 4px; padding: 0 4px; background: var(--panel-2); color: var(--muted); font-weight: 500; }
+.pcard .tag.sick { background: #5a2a2a; color: #ffc8c8; }
+.pcard .tag.kid { background: #2a4a5a; color: #c8e8ff; }
+#stock { flex-wrap: wrap; max-width: min(860px, calc(100vw - 180px)); row-gap: 2px; justify-content: center; }
+#tileinfo .recipe { font-size: 12px; margin: 4px 0; }
+#tileinfo .grow { font-size: 12px; color: var(--muted); }
+
+/* Obere Leiste: bei mittlerer Breite enger, damit alles Platz hat */
+@media (max-width: 1560px) and (min-width: 721px) {
+  #topbar { gap: 10px; padding-left: 10px; padding-right: 10px; }
+  #topbar .brand { display: none; }
+  .stat { min-width: 0; }
+  #topbar > button, #topbar .speed button { padding-left: 8px; padding-right: 8px; }
+  #topbar .mini-bar { width: 48px; }
+}
+@media (max-width: 1280px) and (min-width: 721px) {
+  #topbar .stat.diff { display: none; }
+}
