@@ -263,6 +263,7 @@ function bindUi() {
   $('btn-build').onclick = () => toggleBuildMenu();
   $('btn-build-close').onclick = () => { $('buildmenu').hidden = true; };
   $('btn-attract').onclick = () => { $('attract-pop').hidden = !$('attract-pop').hidden; renderAttract(); };
+  $('paused').onclick = () => setSpeed(app.lastSpeed || 1);
   $('tip-close').onclick = () => { $('tipbox').hidden = true; };
   $('stage-ok').onclick = () => { $('stagebox').hidden = true; setSpeed(app.lastSpeed || 1); };
   $('in-quality').onchange = (e) => {
@@ -365,6 +366,7 @@ function setSpeed(s) {
 
 function setSpeedUi(s) {
   app.speed = s;
+  $('paused').hidden = s !== 0 || !app.world;
   document.querySelectorAll('.speed button').forEach((b) => b.classList.toggle('on', +b.dataset.speed === s));
 }
 
@@ -382,6 +384,7 @@ function updateHud() {
 
 function showHud(on) {
   for (const id of ['topbar', 'tileinfo', 'minimap-wrap', 'help', 'people', 'bottombar', 'eventlog']) $(id).hidden = !on;
+  if (!on) $('paused').hidden = true;
   if (!on) { $('buildmenu').hidden = true; $('attract-pop').hidden = true; $('tipbox').hidden = true; }
 }
 
@@ -498,13 +501,27 @@ function selectPerson(id, center) {
   renderPeople(true);
 }
 
-function sendCmd(cmd) { app.worker.postMessage({ type: 'cmd', cmd }); }
+function sendCmd(cmd) {
+  app.worker.postMessage({ type: 'cmd', cmd });
+  // Wer einen Auftrag gibt, will das Ergebnis sehen: pausiertes Spiel läuft weiter
+  if (app.speed === 0 && ['order', 'goto', 'build', 'setJob'].includes(cmd.type) && $('stagebox').hidden) {
+    setSpeed(app.lastSpeed || 1);
+    toast('Spiel läuft weiter');
+  }
+}
 function request(msg) {
   const id = ++app.reqId;
   return new Promise((resolve) => { app.waiting.set(id, resolve); app.worker.postMessage({ ...msg, reqId: id }); });
 }
 
 // ---------- Simulationsdaten anzeigen ----------
+// Holz- und Stein-Emoji fehlen in älteren Windows-Schriften: eigene kleine Bilder
+const RES_SVG = {
+  holz: '<svg class="ico" viewBox="0 0 16 16"><rect x="1" y="5" width="12" height="6" rx="3" fill="#8a5a2e"/><rect x="1" y="5" width="12" height="2.5" rx="1.2" fill="#a8743e"/><ellipse cx="13" cy="8" rx="2.2" ry="3" fill="#e0b878"/><ellipse cx="13" cy="8" rx="1" ry="1.5" fill="#b8884a"/></svg>',
+  stein: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 12 4 6l5-2 5 3 1 5Z" fill="#7c766c"/><path d="M4 6l5-2 1 4-5 1Z" fill="#a8a094"/><path d="M10 8l4-1 1 5-6 0Z" fill="#5f5a53"/></svg>',
+};
+function resIcon(k) { return RES_SVG[k] ?? app.data.resources[k]?.icon ?? ''; }
+
 function applyInfo(info) {
   app.info = info;
   for (const p of info.people) app.renderer.setEntityName(p.id, p.player ? `${p.name} (du)` : p.name);
@@ -526,7 +543,7 @@ function renderStock() {
     const v = i.stock[k] ?? 0;
     const cap = i.cap[k] < 900 ? `<span class="cap">/${i.cap[k]}</span>` : '';
     const low = (k === 'nahrung' && i.foodDays < 2) || (k === 'holz' && v < 3 && app.buildings.some((b) => b.type === 'feuerstelle' && b.done));
-    return `<span class="res${low ? ' low' : ''}" title="${R[k].name}: ${R[k].hint}${k === 'nahrung' ? ` · reicht ca. ${i.foodDays} Tage` : ''}">${R[k].icon} ${v}${cap}</span>`;
+    return `<span class="res${low ? ' low' : ''}" title="${R[k].name}: ${R[k].hint}${k === 'nahrung' ? ` · reicht ca. ${i.foodDays} Tage` : ''}">${resIcon(k)} ${v}${cap}</span>`;
   });
   const html = parts.join('');
   if ($('stock').innerHTML !== html) $('stock').innerHTML = html;
@@ -582,8 +599,8 @@ function renderPeople(force) {
     const moodIcon = p.mood >= 70 ? '😊' : p.mood >= 45 ? '🙂' : p.mood >= 28 ? '😕' : '😣';
     c.querySelector('[data-f=mood]').textContent = moodIcon;
     c.querySelector('[data-f=mood]').title = `Zufriedenheit ${p.mood} · Gesundheit ${p.health}`;
-    const carry = p.carry ? ` · trägt ${p.carry.amt} ${app.data.resources[p.carry.res]?.icon ?? ''}` : '';
-    c.querySelector('[data-f=act]').textContent = (p.act ?? '') + carry;
+    const carry = p.carry ? ` · trägt ${p.carry.amt} ${resIcon(p.carry.res)}` : '';
+    c.querySelector('[data-f=act]').innerHTML = esc(p.act ?? '') + carry;
     const n = p.needs;
     c.querySelector('[data-f=needs]').innerHTML = needBar('Hunger', n.hunger) + needBar('Durst', n.thirst) + needBar('Wärme', n.warmth) + needBar('Kraft', n.energy);
   }
@@ -645,7 +662,7 @@ function renderBuildMenu() {
     const cost = Object.entries(d.cost).map(([r, v]) => {
       const miss = (stock[r] ?? 0) < v;
       if (miss) ok = false;
-      return `<span class="${miss ? 'miss' : ''}" title="${R[r].name}: ${stock[r] ?? 0} vorhanden">${R[r].icon} ${v}</span>`;
+      return `<span class="${miss ? 'miss' : ''}" title="${R[r].name}: ${stock[r] ?? 0} vorhanden">${resIcon(r)} ${v}</span>`;
     }).join('');
     const count = app.buildings.filter((b) => b.type === k).length;
     const maxed = d.max && count >= d.max;
