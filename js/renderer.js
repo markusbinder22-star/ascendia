@@ -1223,7 +1223,7 @@ export class IsoRenderer {
           return;
         }
         const dx = e.offsetX - prev.x, dy = e.offsetY - prev.y;
-        if (!dragging && Math.hypot(e.offsetX - downPos.x, e.offsetY - downPos.y) > 5) dragging = true;
+        if (!dragging && Math.hypot(e.offsetX - downPos.x, e.offsetY - downPos.y) > (this.ghostType ? 16 : 9)) dragging = true;
         if (dragging) this.panBy(dx, dy);
         pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       }

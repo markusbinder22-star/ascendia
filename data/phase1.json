@@ -239,7 +239,7 @@
     "wandererMinAttract": 45,
     "stammPeople": 5,
     "stammDays": 10,
-    "actionSpeed": 1.6
+    "actionSpeed": 2.0
   },
   "difficulty": {
     "_info": "needs = wie schnell Hunger/Durst steigen, work = Ertrag und Baugeschwindigkeit, cold = Kälteverlust, spoil = Verderb, fox = Diebstahl, attract = Zuschlag auf die Wanderer-Schwelle, start = Startvorrat, bushes = Beerenbüsche in Lagernähe",

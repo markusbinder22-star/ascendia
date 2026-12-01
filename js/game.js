@@ -804,7 +804,7 @@ function startJob(s, p, job) {
   if (job === 'bauen') {
     const sites = g.buildings.filter((b) => !b.done);
     const site = p.pref?.site ? sites.find((b) => b.id === p.pref.site) ?? nearestOf(p, sites) : nearestOf(p, sites);
-    if (!site) { if (p.after) { p.job = p.after; p.after = null; } else if (p.job === 'bauen') idle(s, p); return; }
+    if (!site) { if (p.pref?.site) p.pref = null; if (p.after) { p.job = p.after; p.after = null; } else if (p.job === 'bauen') idle(s, p); return; }
     p.task = { k: 'build', id: site.id, job };
     const sp = spotAround(s, site, p, 1, 1.5);
     p.path = pathTo(s, p, sp.x, sp.y);
@@ -1065,7 +1065,7 @@ function act(s, p, dt) {
     }
     case 'build': {
       const b = g.buildings.find((x) => x.id === t.id && !x.done);
-      if (!b) { p.task = null; if (p.after) { p.job = p.after; p.after = null; } break; }
+      if (!b) { p.task = null; if (p.pref?.site) p.pref = null; if (p.after) { p.job = p.after; p.after = null; } break; }
       if (!move(s, p, dt)) break;
       p.anim = 'work';
       const sx = (b.x - p.x) - (b.y - p.y);
@@ -1081,7 +1081,9 @@ function act(s, p, dt) {
         pushEvent('built', `${D.buildings[b.type].name} ist fertig.`, { bid: b.id });
         updateAttract(s);
         p.task = null;
-        if (p.after && !g.buildings.some((x) => !x.done)) { p.job = p.after; p.after = null; }
+        const own = p.pref?.site === b.id;
+        if (own) p.pref = null;
+        if (p.after && (own || !g.buildings.some((x) => !x.done))) { p.job = p.after; p.after = null; }
       }
       break;
     }
@@ -1232,13 +1234,20 @@ export function command(s, c) {
       const b = { id: g.nextId++, type: c.btype, x: c.x, y: c.y, done: false, progress: 0 };
       g.buildings.push(b);
       dirtyBuildings = true;
-      // Wenn niemand baut: du selbst (bzw. eine freie Person) übernimmst
-      const builders = members(s).filter((q) => q.job === 'bauen' || q.job === 'auto');
-      if (!builders.length) {
-        const me = g.people.find((q) => q.player && q.status === 'member');
-        if (me) { me.after = me.job; me.job = 'bauen'; if (!me.task || me.task.k === 'idle') { me.task = null; me.path = null; } }
+      // Die ausgewählte Person (sonst du selbst) bekommt den Bauauftrag
+      const w = p && p.status === 'member' ? p : g.people.find((q) => q.player && q.status === 'member');
+      if (w) {
+        if (w.job !== 'bauen') w.after = w.job;
+        w.job = 'bauen';
+        w.pref = { x: b.x, y: b.y, site: b.id };
+        const busy = (w.task?.k === 'sleep' && w.task.forced) || w.needs.energy < 15;
+        if (!busy && w.task?.k !== 'drink') {
+          if (isNight(s.time.hour)) w.orderUntil = absHours(s.time) + 4;
+          w.task = null; w.path = null;
+          if (w.carry && w.carry.amt > 0) startDeliver(s, w); else startJob(s, w, 'bauen');
+        }
       }
-      pushEvent('toast', `Baustelle: ${def.name}`);
+      pushEvent('toast', `Baustelle: ${def.name}${w ? ` · ${w.player ? 'du baust' : w.name + ' baut'}` : ''}`);
       break;
     }
     case 'cancelBuild': {

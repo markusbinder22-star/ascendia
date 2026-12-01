@@ -485,7 +485,7 @@ function onTileClick(t) {
     if (!t) return;
     const err = ghostError(t.x, t.y);
     if (err) { toast(err, true); return; }
-    sendCmd({ type: 'build', btype: app.placing, x: t.x, y: t.y });
+    sendCmd({ type: 'build', btype: app.placing, x: t.x, y: t.y, pid: selPerson()?.id });
     stopPlacing();
     return;
   }
@@ -787,7 +787,8 @@ function startPlacing(type) {
   app.placing = type;
   $('buildmenu').hidden = true;
   app.renderer.setGhost(type);
-  $('build-hint').textContent = `${app.data.buildings[type].name}: Platz nahe dem Lager anklicken · Rechtsklick/Esc bricht ab`;
+  const who = selPerson();
+  $('build-hint').textContent = `${app.data.buildings[type].name}: Platz nahe dem Lager anklicken · baut: ${who?.player ? 'du' : who?.name ?? 'du'} · Rechtsklick/Esc bricht ab`;
   $('build-hint').hidden = false;
 }
 function stopPlacing() {

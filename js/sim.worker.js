@@ -6,7 +6,7 @@ import { createState } from './state.js';
 import * as G from './game.js';
 import * as V from './village.js';
 
-const HOURS_PER_SECOND = 0.3; // bei Geschwindigkeit 1: ein Spieltag = 80 Sekunden (Arbeit läuft über balance.actionSpeed schneller)
+const HOURS_PER_SECOND = 0.2; // bei Geschwindigkeit 1: ein Spieltag = 120 Sekunden (Arbeit läuft über balance.actionSpeed schneller)
 const TICK_MS = 100;
 
 let state = null;
