@@ -912,5 +912,6 @@ export function debugBoost(s, opts = {}) {
   if (opts.hour != null) s.time.hour = opts.hour;
   if (opts.day != null) s.time.day = opts.day;
   if (opts.finish) for (const b of g.buildings) if (!b.done) { b.done = true; b.progress = D.buildings[b.type].work; if (D.buildings[b.type].crop) b.crop = { st: 'brach', g: 0 }; G.markBuildingsDirty(); }
+  if (opts.pred) for (let k = 0; k < 3; k++) { const kind = k === 2 ? 'baer' : 'wolf'; const x = g.camp.x + 4 + k * 1.5, y = g.camp.y + 2 + k; g.animals.push({ id: g.nextId++, kind, x, y, dir: 1, anim: 'idle', tx: x, ty: y, wait: 50, flee: 0, pred: true, home: { x: x + 15, y } }); }
   if (opts.ripe) for (const b of g.buildings) if (b.crop && b.done) { b.crop = { st: 'saat', g: Math.random() }; if (Math.random() < 0.3) b.crop.st = 'reif'; G.markBuildingsDirty(); }
 }

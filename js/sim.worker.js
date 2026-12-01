@@ -6,7 +6,8 @@ import { createState } from './state.js';
 import * as G from './game.js';
 import * as V from './village.js';
 
-const HOURS_PER_SECOND = 0.2; // bei Geschwindigkeit 1: ein Spieltag = 120 Sekunden (Arbeit läuft über balance.actionSpeed schneller)
+// Bei Geschwindigkeit 1: der helle Tag (5:30–21 Uhr) dauert ca. 2 Minuten, die Nacht nur ca. 20 Sekunden
+const HOURS_PER_SECOND_DAY = 0.13, HOURS_PER_SECOND_NIGHT = 0.45; // Arbeit läuft über balance.actionSpeed schneller
 const TICK_MS = 100;
 
 let state = null;
@@ -52,7 +53,7 @@ function tick() {
   last = now;
   if (!state) return;
   if (speed > 0) {
-    acc += dt * speed * HOURS_PER_SECOND;
+    acc += dt * speed * (G.isNight(state.time.hour) ? HOURS_PER_SECOND_NIGHT : HOURS_PER_SECOND_DAY);
     const steps = Math.floor(acc / G.STEP);
     if (steps > 0) {
       acc -= steps * G.STEP;

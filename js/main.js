@@ -60,6 +60,22 @@ async function boot() {
   app.renderer.onEntityClick = (ent) => onEntityClick(ent);
   app.renderer.onRightClick = (t, ent) => onRightClick(t, ent);
   app.renderer.ghostValid = (x, y) => !ghostError(x, y);
+  app.renderer.isLine = (t) => !!app.data.buildings[t]?.line;
+  app.renderer.onLinePlace = (tiles) => {
+    if (!app.placing) return;
+    const ok = tiles.filter((t) => !ghostError(t.x, t.y));
+    if (!ok.length) { toast(ghostError(tiles[0].x, tiles[0].y), true); return; }
+    sendCmd({ type: 'build', btype: app.placing, tiles: ok, pid: selPerson()?.id });
+    stopPlacing();
+  };
+  app.renderer.onLineChange = (tiles) => {
+    if (!app.placing) return;
+    const d = app.data.buildings[app.placing];
+    if (!tiles) { $('build-hint').textContent = placeHint(app.placing); return; }
+    const n = tiles.filter((t) => !ghostError(t.x, t.y)).length;
+    const cost = Object.entries(d.cost).map(([r, v]) => `${v * n} ${app.data.resources[r].name}`).join(', ');
+    $('build-hint').textContent = `${d.name}: ${n} Felder · braucht ${cost} · loslassen zum Bauen`;
+  };
   app.renderer.onCameraChange = updateMiniView;
 
   app.worker = new Worker(new URL('./sim.worker.js', import.meta.url), { type: 'module' });
@@ -764,13 +780,14 @@ function renderBuildMenu() {
     }).join('');
     const count = app.buildings.filter((b) => b.type === k).length;
     const maxed = d.max && count >= d.max;
+    if (d.line && !lock) ok = true;
     if (maxed || lock) ok = false;
     const prod = d.prod ? d.prod.slice(0, 1).map((r) => `${Object.entries(r.in).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ') || 'nichts'} → ${Object.entries(r.out).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ')}`).join('') : '';
     return `<button class="bcard" data-b="${k}"${ok ? '' : ' disabled'} title="${esc(d.desc)}">
       <img src="${app.thumbs[k] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}" alt="">
       <span class="bn">${esc(d.name)}${count ? ` <span class="hint">(${count})</span>` : ''}</span>
       <span class="cost">${cost}</span>
-      <span class="hint">${lock ? `🔒 ${esc(lock)}` : maxed ? `Höchstens ${d.max}×` : prod ? `${prod}` : `Bauzeit ca. ${d.work} h`}</span>
+      <span class="hint">${lock ? `🔒 ${esc(lock)}` : maxed ? `Höchstens ${d.max}×` : prod ? `${prod}` : d.line ? 'pro Feld · über mehrere Felder ziehen' : `Bauzeit ca. ${d.work} h`}</span>
       <span class="bd">${esc(d.desc)}</span>
     </button>`;
   }).join('');
@@ -787,9 +804,14 @@ function startPlacing(type) {
   app.placing = type;
   $('buildmenu').hidden = true;
   app.renderer.setGhost(type);
-  const who = selPerson();
-  $('build-hint').textContent = `${app.data.buildings[type].name}: Platz nahe dem Lager anklicken · baut: ${who?.player ? 'du' : who?.name ?? 'du'} · Rechtsklick/Esc bricht ab`;
+  $('build-hint').textContent = placeHint(type);
   $('build-hint').hidden = false;
+}
+function placeHint(type) {
+  const who = selPerson();
+  const d = app.data.buildings[type];
+  const how = d.line ? 'mit gedrückter Maustaste über mehrere Felder ziehen' : 'Platz nahe dem Lager anklicken';
+  return `${d.name}: ${how} · baut: ${who?.player ? 'du' : who?.name ?? 'du'} · Rechtsklick/Esc bricht ab`;
 }
 function stopPlacing() {
   app.placing = null;
@@ -895,6 +917,9 @@ function onGameEvent(ev) {
     case 'wanderer': case 'hunt': logEvent(ev.text, ev.k === 'hunt' ? 'good' : 'info'); if (ev.k === 'wanderer') toast(ev.text); break;
     case 'birth': case 'healed': case 'harvest': case 'fest': logEvent(ev.text, 'good'); if (ev.k !== 'harvest' && ev.k !== 'healed') toast(ev.text); break;
     case 'sick': logEvent(ev.text, 'bad'); break;
+    case 'danger': logEvent(ev.text, 'bad'); showTip(ev.text); break;
+    case 'attack': logEvent(ev.text, 'bad'); toast(ev.text, true); break;
+    case 'repelled': logEvent(ev.text, 'good'); toast(ev.text); break;
     case 'death': logEvent(ev.text, 'bad'); toast(ev.text, true); break;
     case 'discovery': {
       logEvent(ev.text, 'good');

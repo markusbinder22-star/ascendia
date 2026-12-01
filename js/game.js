@@ -310,6 +310,7 @@ export function pushEvent(k, text, extra) { events.push({ k, text, ...extra }); 
 function hourly(s) {
   const g = s.game;
   const h = Math.floor(s.time.hour);
+  predatorsHourly(s, h);
   // Feuer: verbraucht nachts und bei Kälte Holz aus dem Vorrat
   const T = temperature(s, g.camp.x, g.camp.y);
   for (const b of g.buildings) {
@@ -369,7 +370,7 @@ function daily(s) {
   if (seasonIdx(s.time) === 2 && s.time.day % 30 === 15) pushEvent('tip', 'Der Winter kommt in 15 Tagen. Lege Holz und Nahrung auf Vorrat, im Winter wächst kaum etwas.', { key: 'winter' });
   if (s.time.day % 30 === 0) pushEvent('season', null);
   // Tiere nachwachsen
-  if (g.animals.length < animalCap(s)) spawnAnimals(s, false);
+  if (g.animals.filter((a) => !a.pred).length < animalCap(s)) spawnAnimals(s, false);
   V.daily(s);
   // Stufen
   checkStage(s);
@@ -447,8 +448,8 @@ function updateAttract(s) {
   parts.nahrung = clamp((foodDays(s) / 7) * 20, 0, 20);
   parts.wasser = freshNearCamp(s) ? 20 : clamp((waterDays(s) / 3) * 20, 0, 20);
   parts.unterkunft = clamp((beds(s) / (n + 1)) * 20, 0, 20);
-  const hedges = Math.min(2, g.buildings.filter((b) => b.done && b.type === 'dornenhecke').length);
-  parts.sicherheit = clamp((fires(s).length ? 7 : 0) + Math.min(n, 4) * 1.5 + hedges * 5, 0, 20);
+  const hedge = g.buildings.reduce((a, b) => a + (b.done && b.type === 'dornenhecke' ? (b.seg ? 1 : 8) : 0), 0);
+  parts.sicherheit = clamp((fires(s).length ? 7 : 0) + Math.min(n, 4) * 1.5 + Math.min(10, hedge * 0.6), 0, 20);
   const fr = fires(s);
   parts.feuer = fr.length ? clamp(10 + Math.min(10, g.stock.holz / 1.2), 0, 20) : 0;
   V.attractExtra(s, parts);
@@ -743,15 +744,15 @@ function chooseAutoJob(s, p) {
   }
   const fd = foodDays(s);
   const sc = {};
-  const sites = g.buildings.filter((b) => !b.done);
-  sc.bauen = sites.length ? 6 + sites.length : 0;
+  const sites = openSites(s);
+  sc.bauen = sites.length ? 6 + Math.min(sites.length, 8) : 0;
   const season = seasonIdx(s.time);
   // Im Herbst für den Winter vorsorgen: Lager möglichst voll
   const capFood = capacity(s).nahrung;
   const fill = g.stock.nahrung / Math.max(1, capFood);
   let food = fd < 2 ? 9 : fd < 5 ? 6 : fd < 10 ? 3 : 1;
   if (season === 2 && fill < 0.9) food = Math.max(food, 5);
-  const animalsNear = g.animals.some((a) => Math.hypot(a.x - g.camp.x, a.y - g.camp.y) < 22);
+  const animalsNear = g.animals.some((a) => !a.pred && Math.hypot(a.x - g.camp.x, a.y - g.camp.y) < 22);
   sc.sammeln = food * (season === 3 ? 0.3 : 1) * p.skill.sammeln;
   const needHides = g.stock.felle < 3 && g.buildings.some((b) => b.type === 'laubhuette') ? 1 : 0;
   sc.jagen = animalsNear ? (food * 0.8 * p.skill.jagen + needHides) * Math.pow(0.6, p.huntFails ?? 0) : 0;
@@ -802,9 +803,11 @@ function startJob(s, p, job) {
   if (job !== 'bauen') { (p.jobs ??= []).push(job); if (p.jobs.length > 8) p.jobs.shift(); }
   if (V.startJobV(s, p, job)) return;
   if (job === 'bauen') {
-    const sites = g.buildings.filter((b) => !b.done);
+    const sites = openSites(s);
+    if (p.pref?.site && !sites.some((b) => b.id === p.pref.site)) nextQueued(s, p, sites);
     const site = p.pref?.site ? sites.find((b) => b.id === p.pref.site) ?? nearestOf(p, sites) : nearestOf(p, sites);
-    if (!site) { if (p.pref?.site) p.pref = null; if (p.after) { p.job = p.after; p.after = null; } else if (p.job === 'bauen') idle(s, p); return; }
+    if (!site) {
+      if (g.buildings.some((b) => !b.done && b.unpaid) && !p.waitMsg) { p.waitMsg = true; pushEvent('toast', `Baustelle wartet auf Material: ${matList(s)}.`); } if (p.pref?.site) p.pref = null; if (p.after) { p.job = p.after; p.after = null; } else if (p.job === 'bauen') idle(s, p); return; }
     p.task = { k: 'build', id: site.id, job };
     const sp = spotAround(s, site, p, 1, 1.5);
     p.path = pathTo(s, p, sp.x, sp.y);
@@ -815,6 +818,7 @@ function startJob(s, p, job) {
     const from = p.pref ?? g.camp;
     let best = null, bd = Infinity;
     for (const a of g.animals) {
+      if (a.pred) continue;
       const d = Math.hypot(a.x - from.x, a.y - from.y) + Math.hypot(a.x - p.x, a.y - p.y) * 0.5;
       if (d < bd && Math.hypot(a.x - g.camp.x, a.y - g.camp.y) < 30 && !p.badA?.includes(a.id) && !g.people.some((q) => q !== p && q.task?.aid === a.id)) { bd = d; best = a; }
     }
@@ -1052,12 +1056,18 @@ function act(s, p, dt) {
       if (t.cd > 0) break;
       t.cd = 0.5;
       const info = D.animals[a.kind];
-      if (rnd() < info.chance * p.skill.jagen) {
+      const spear = info.predator ? (g.techs?.werkzeug ? 1 : 0.55) : 1;
+      if (rnd() < info.chance * p.skill.jagen * spear) {
         a.dead = true;
         p.carry = { res: 'nahrung', amt: info.meat, hide: info.hide };
         p.huntFails = 0;
-        pushEvent('hunt', `${p.player ? 'Du hast' : p.name + ' hat'} ${info.art} ${info.name} erlegt (+${info.meat} Nahrung${info.hide ? ', +1 Fell' : ''}).`);
+        pushEvent('hunt', `${p.player ? 'Du hast' : p.name + ' hat'} ${info.art} ${info.name} erlegt (+${info.meat} Nahrung${info.hide ? `, +${info.hide} Fell` : ''}).`);
         startDeliver(s, p);
+      } else if (info.predator && rnd() < 0.3) {
+        // Raubtiere wehren sich: verletzt, aber nicht tödlich
+        p.health = Math.max(15, p.health - (a.kind === 'baer' ? 35 : 20));
+        pushEvent('attack', `${p.player ? 'Du wurdest' : p.name + ' wurde'} vom ${info.name} verletzt.`);
+        startle(s, a, p); p.task = null; huntFail(p);
       } else {
         startle(s, a, p);
       }
@@ -1065,6 +1075,7 @@ function act(s, p, dt) {
     }
     case 'build': {
       const b = g.buildings.find((x) => x.id === t.id && !x.done);
+      if (b && b.unpaid && !payFor(s, b)) { p.task = null; p.path = null; p.act = 'Wartet auf Material'; break; }
       if (!b) { p.task = null; if (p.pref?.site) p.pref = null; if (p.after) { p.job = p.after; p.after = null; } break; }
       if (!move(s, p, dt)) break;
       p.anim = 'work';
@@ -1081,8 +1092,10 @@ function act(s, p, dt) {
         pushEvent('built', `${D.buildings[b.type].name} ist fertig.`, { bid: b.id });
         updateAttract(s);
         p.task = null;
-        const own = p.pref?.site === b.id;
-        if (own) p.pref = null;
+        let own = p.pref?.site === b.id;
+        p.waitMsg = false;
+        if (own && nextQueued(s, p, openSites(s))) own = false;
+        else if (own) p.pref = null;
         if (p.after && (own || !g.buildings.some((x) => !x.done))) { p.job = p.after; p.after = null; }
       }
       break;
@@ -1107,6 +1120,7 @@ function updateAnimal(s, a, dt) {
   if (a.flee > 0) a.flee -= dt;
   if (a.wait > 0) { a.wait -= dt; if (rnd() < 0.02) a.anim = 'graze'; return; }
   const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
+  if (d < 0.1 && a.pred) { predatorTarget(s, a); return; }
   if (d < 0.1) {
     a.wait = 0.5 + rnd() * 4;
     // neues Ziel in der Nähe, passendes Gelände
@@ -1120,7 +1134,7 @@ function updateAnimal(s, a, dt) {
     }
     return;
   }
-  const sp = D.animals[a.kind].speed * (a.flee > 0 ? 1.6 : 0.35) * dt;
+  const sp = D.animals[a.kind].speed * (a.flee > 0 ? 1.6 : a.pred ? 0.5 : 0.35) * dt;
   const st = Math.min(sp, d);
   const nx = a.x + (dx / d) * st, ny = a.y + (dy / d) * st;
   const ni = tileIdx(s, clamp(nx, 0, s.world.w - 1), clamp(ny, 0, s.world.h - 1));
@@ -1129,6 +1143,116 @@ function updateAnimal(s, a, dt) {
   const sx = dx - dy;
   if (Math.abs(sx) > 0.05) a.dir = sx > 0 ? 1 : -1;
   a.anim = a.flee > 0 ? 'run' : 'walk';
+}
+
+// ---------- Raubtiere ----------
+// Wölfe aus dem Wald, selten ein Bär aus den Bergen. Vorher eine Warnung, Angriff nur nachts.
+// Schutz: brennendes Feuer, Dornenhecke, viele Leute, Wachen, Speere (Werkzeug). Angriffe verletzen, töten aber nicht.
+const PRED_BIOMES = { wolf: () => [B.FOREST, B.TAIGA], baer: () => [B.MOUNTAIN, B.HILLS] };
+const DIR_NAMES = ['Osten', 'Südosten', 'Süden', 'Südwesten', 'Westen', 'Nordwesten', 'Norden', 'Nordosten'];
+function dirName(dx, dy) {
+  const sx = dx - dy, sy = dx + dy; // Bildschirmrichtung (oben = Norden)
+  const a = Math.atan2(sy, sx);
+  return DIR_NAMES[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+}
+function predatorSpot(s, kind) {
+  const g = s.game, w = s.world, ok = PRED_BIOMES[kind]();
+  for (let t = 0; t < 80; t++) {
+    const a = rnd() * Math.PI * 2, r = 13 + rnd() * 17;
+    const x = Math.round(g.camp.x + Math.cos(a) * r), y = Math.round(g.camp.y + Math.sin(a) * r);
+    if (!inMap(s, x, y)) continue;
+    if (ok.includes(w.biome[y * w.w + x])) return { x, y };
+  }
+  return null;
+}
+export function defenseOf(s) {
+  const g = s.game;
+  const ms = members(s).filter((p) => !p.child);
+  const fire = fires(s).some((b) => b.burning) ? 3 : 0;
+  const hedge = Math.min(4, g.buildings.reduce((a, b) => a + (b.done && b.type === 'dornenhecke' ? (b.seg ? 0.25 : 2) : 0), 0));
+  const group = Math.min(3, ms.length * 0.35);
+  const guards = g.people.filter((p) => p.task?.k === 'patrol').length * 2;
+  const spears = g.techs?.werkzeug ? 1 : 0;
+  return { fire, hedge, group, guards, spears, total: fire + hedge + group + guards + spears };
+}
+function predatorsHourly(s, h) {
+  const g = s.game;
+  if (!V.stageAt(s, 'sippe') || absHours(s.time) < 12 * 24) return;
+  const P = (g.pred ??= {});
+  if (h === 7 && P.night) { // Morgen: Raubtiere ziehen sich zurück
+    for (const a of g.animals) if (a.pred) a.dead = true;
+    P.night = null;
+  }
+  if (h === 18 && !P.night && (P.last ?? 0) + 24 * 3 < absHours(s.time)) {
+    const season = seasonIdx(s.time), df = DF(s).fox;
+    let kind = null;
+    if (rnd() < 0.11 * df * (season === 3 ? 2 : season === 2 ? 1.3 : 1)) kind = 'wolf';
+    else if (season !== 3 && rnd() < 0.035 * df) kind = 'baer';
+    const spot = kind && predatorSpot(s, kind);
+    if (spot) {
+      const n = kind === 'wolf' ? 2 + (rnd() < 0.5 ? 1 : 0) + (season === 3 ? 1 : 0) : 1;
+      P.night = { kind, x: spot.x, y: spot.y, n, spawned: false, done: false };
+      P.last = absHours(s.time);
+      const where = dirName(spot.x - g.camp.x, spot.y - g.camp.y);
+      const def = defenseOf(s);
+      const hint = def.fire ? '' : ' Haltet das Feuer in der Nacht am Brennen!';
+      pushEvent('danger', kind === 'wolf' ? `Wolfsgeheul im ${where}! Heute Nacht könnte ein Rudel kommen. Feuer, Dornenhecke und viele Leute am Lager schützen.${hint}` : `Ein Bär brummt im ${where}. Er könnte heute Nacht ans Lager kommen.${hint}`);
+    }
+  }
+  const N = P.night;
+  if (!N) return;
+  if (!N.spawned && h === 20) {
+    N.spawned = true;
+    for (let k = 0; k < N.n; k++) {
+      const x = N.x + (rnd() - 0.5) * 2, y = N.y + (rnd() - 0.5) * 2;
+      g.animals.push({ id: g.nextId++, kind: N.kind, x, y, dir: 1, anim: 'idle', tx: x, ty: y, wait: rnd(), flee: 0, pred: true, home: { x: N.x, y: N.y } });
+    }
+  }
+  if (N.spawned && !N.done && isNight(s.time.hour)) {
+    const preds = g.animals.filter((a) => a.pred);
+    if (!preds.some((a) => Math.hypot(a.x - g.camp.x, a.y - g.camp.y) < 7)) return;
+    N.done = true;
+    const def = defenseOf(s);
+    const strength = preds.reduce((t, a) => t + (D.animals[a.kind].strength ?? 2), 0) + (rnd() - 0.5) * 3;
+    const name = N.kind === 'wolf' ? (preds.length > 1 ? 'Die Wölfe' : 'Der Wolf') : 'Der Bär';
+    for (const a of preds) { a.scared = true; startle(s, a, g.camp); }
+    if (def.total >= strength) {
+      const why = [def.fire && 'das Feuer', def.hedge >= 1 && 'die Dornenhecke', def.guards && 'die Wachen', def.group >= 2 && 'die vielen Leute'].filter(Boolean).join(' und ') || 'eure Wachsamkeit';
+      const single = N.kind === 'baer' || preds.length === 1;
+      pushEvent('repelled', `${name} ${single ? 'umkreiste' : 'umkreisten'} das Lager, aber ${why} ${why.includes(' und ') || why.startsWith('die vielen') || why.startsWith('die Wachen') ? 'hielten' : 'hielt'} ${single ? 'ihn' : 'sie'} fern.`);
+      return;
+    }
+    const food = Math.min(g.stock.nahrung ?? 0, Math.round(4 + rnd() * (N.kind === 'baer' ? 14 : 8)));
+    g.stock.nahrung -= food;
+    const adults = members(s).filter((p) => !p.child);
+    const victim = adults[Math.floor(rnd() * adults.length)];
+    let hurt = '';
+    if (victim) {
+      victim.health = Math.max(15, victim.health - (N.kind === 'baer' ? 45 : 30));
+      hurt = ` ${victim.player ? 'Du wurdest' : victim.name + ' wurde'} verletzt und muss sich erholen.`;
+    }
+    pushEvent('attack', `${name} ${N.kind === 'baer' || preds.length === 1 ? 'hat' : 'haben'} das Lager angegriffen und ${food} Nahrung geraubt.${hurt} Mehr Schutz: Feuer brennen lassen, Dornenhecke ziehen, mehr Leute.`);
+  }
+}
+function predatorTarget(s, a) {
+  const g = s.game;
+  a.wait = 0.2 + rnd() * 0.6;
+  const hunting = (s.time.hour >= 19 || isNight(s.time.hour)) && !a.scared;
+  const goal = hunting ? g.camp : a.home;
+  const vx = goal.x - a.x, vy = goal.y - a.y, L = Math.hypot(vx, vy);
+  if (L < 2.5) {
+    if (goal === a.home) { a.dead = true; return; }
+    a.wait = 0.5 + rnd();
+  }
+  const P = finder(s);
+  for (let t = 0; t < 6; t++) {
+    const st = Math.min(5, Math.max(1.5, L));
+    const nx = Math.round(a.x + (vx / (L || 1)) * st + (rnd() - 0.5) * 3), ny = Math.round(a.y + (vy / (L || 1)) * st + (rnd() - 0.5) * 3);
+    if (!inMap(s, nx, ny)) continue;
+    const i = ny * s.world.w + nx;
+    if (!P.passable(i) || isWaterB(biomeAt(s, i))) continue;
+    a.tx = nx; a.ty = ny; return;
+  }
 }
 
 // ---------- Tipps ----------
@@ -1226,20 +1350,29 @@ export function command(s, c) {
     }
     case 'build': {
       const def = D.buildings[c.btype];
-      const err = canPlace(s, c.btype, c.x, c.y);
-      if (err) { pushEvent('toast', err); return; }
-      for (const [k, v] of Object.entries(def.cost)) g.stock[k] -= v;
-      const i = c.y * s.world.w + c.x;
-      if (s.world.feature[i]) setFeature(s, i, 0);
-      const b = { id: g.nextId++, type: c.btype, x: c.x, y: c.y, done: false, progress: 0 };
-      g.buildings.push(b);
+      if (!def) return;
+      const tiles = def.line && Array.isArray(c.tiles) ? c.tiles.slice(0, 80) : [{ x: c.x, y: c.y }];
+      const made = [];
+      let firstErr = null, waiting = 0;
+      for (const t of tiles) {
+        const err = canPlace(s, c.btype, t.x, t.y);
+        if (err) { firstErr ??= err; continue; }
+        const i = t.y * s.world.w + t.x;
+        if (s.world.feature[i]) setFeature(s, i, 0);
+        const b = { id: g.nextId++, type: c.btype, x: t.x, y: t.y, done: false, progress: 0 };
+        if (def.line) b.seg = 1;
+        if (!payFor(s, b)) { b.unpaid = true; waiting++; }
+        g.buildings.push(b);
+        made.push(b);
+      }
+      if (!made.length) { if (firstErr) pushEvent('toast', firstErr); return; }
       dirtyBuildings = true;
       // Die ausgewählte Person (sonst du selbst) bekommt den Bauauftrag
       const w = p && p.status === 'member' ? p : g.people.find((q) => q.player && q.status === 'member');
       if (w) {
         if (w.job !== 'bauen') w.after = w.job;
         w.job = 'bauen';
-        w.pref = { x: b.x, y: b.y, site: b.id };
+        w.pref = { x: made[0].x, y: made[0].y, site: made[0].id, queue: made.slice(1).map((b) => b.id) };
         const busy = (w.task?.k === 'sleep' && w.task.forced) || w.needs.energy < 15;
         if (!busy && w.task?.k !== 'drink') {
           if (isNight(s.time.hour)) w.orderUntil = absHours(s.time) + 4;
@@ -1247,7 +1380,9 @@ export function command(s, c) {
           if (w.carry && w.carry.amt > 0) startDeliver(s, w); else startJob(s, w, 'bauen');
         }
       }
-      pushEvent('toast', `Baustelle: ${def.name}${w ? ` · ${w.player ? 'du baust' : w.name + ' baut'}` : ''}`);
+      const who = w ? ` · ${w.player ? 'du baust' : w.name + ' baut'}` : '';
+      const n = made.length > 1 ? `${made.length} Felder ` : '';
+      pushEvent('toast', `Baustelle: ${n}${def.name}${who}${waiting ? ` · ${waiting} ${waiting > 1 ? 'warten' : 'wartet'} auf Material` : ''}`);
       break;
     }
     case 'cancelBuild': {
@@ -1255,7 +1390,7 @@ export function command(s, c) {
       if (!b || b.type === 'lagerplatz') return;
       const def = D.buildings[b.type];
       for (const q of g.people) if (q.task?.id === b.id && q.task.k !== 'sleep') { q.task = null; q.path = null; }
-      const refund = b.done ? 0.5 : 1;
+      const refund = b.unpaid ? 0 : b.done ? 0.5 : 1;
       for (const [k, v] of Object.entries(def.cost)) g.stock[k] += Math.floor(v * refund);
       g.buildings = g.buildings.filter((x) => x !== b);
       dirtyBuildings = true;
@@ -1266,13 +1401,40 @@ export function command(s, c) {
   }
 }
 
+/** Nächste Baustelle aus der eigenen Auftragsliste (z. B. Hecke Feld für Feld) */
+function nextQueued(s, p, sites) {
+  const q = p.pref?.queue;
+  while (q && q.length) {
+    const id = q.shift();
+    const b = sites.find((x) => x.id === id);
+    if (b) { p.pref.site = b.id; p.pref.x = b.x; p.pref.y = b.y; return true; }
+  }
+  return false;
+}
+function matList(s) {
+  const need = {};
+  for (const b of s.game.buildings) if (!b.done && b.unpaid) for (const [k, v] of Object.entries(D.buildings[b.type].cost)) need[k] = (need[k] ?? 0) + v;
+  return Object.entries(need).filter(([k, v]) => (s.game.stock[k] ?? 0) < v).map(([k]) => D.resources[k].name).join(', ') || 'Material';
+}
+/** Material für eine Baustelle abbuchen, wenn genug da ist */
+function payFor(s, b) {
+  const cost = D.buildings[b.type].cost;
+  for (const [k, v] of Object.entries(cost)) if ((s.game.stock[k] ?? 0) < v) return false;
+  for (const [k, v] of Object.entries(cost)) s.game.stock[k] -= v;
+  b.unpaid = false;
+  return true;
+}
+function affordable(s, b) { return !b.unpaid || Object.entries(D.buildings[b.type].cost).every(([k, v]) => (s.game.stock[k] ?? 0) >= v); }
+/** Baustellen, an denen gerade gearbeitet werden kann (Material da oder bezahlbar) */
+function openSites(s) { return s.game.buildings.filter((b) => !b.done && affordable(s, b)); }
+
 export function canPlace(s, type, x, y) {
   const g = s.game;
   const def = D.buildings[type];
   if (!def || def.buildable === false) return 'Unbekanntes Gebäude.';
   const lock = V.lockReason(s, type);
   if (lock) return `${def.name}: ${lock}.`;
-  for (const [k, v] of Object.entries(def.cost)) if ((g.stock[k] ?? 0) < v) return `Zu wenig ${D.resources[k].name}.`;
+  if (!def.line) for (const [k, v] of Object.entries(def.cost)) if ((g.stock[k] ?? 0) < v) return `Zu wenig ${D.resources[k].name}.`;
   if (def.max && g.buildings.filter((b) => b.type === type).length >= def.max) return `Mehr als ${def.max}× ${def.name} braucht es auf dieser Stufe nicht.`;
   return placeError(s, x, y, type);
 }
@@ -1289,7 +1451,7 @@ export function placeError(s, x, y, type) {
   if (s.world.feature[i] === F.ROCK) return 'Hier liegt ein Felsen.';
   if (g.buildings.some((o) => o.x === x && o.y === y)) return 'Hier steht schon etwas.';
   const tight = def?.tight;
-  if (g.buildings.some((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1 && !(tight && D.buildings[o.type]?.tight))) return 'Zu nah an einem anderen Gebäude.';
+  if (!def?.line && g.buildings.some((o) => Math.abs(o.x - x) <= 1 && Math.abs(o.y - y) <= 1 && !D.buildings[o.type]?.line && !(tight && D.buildings[o.type]?.tight))) return 'Zu nah an einem anderen Gebäude.';
   const R = D?.village?.campRadius?.[s.stage] ?? 10;
   if (Math.hypot(x - g.camp.x, y - g.camp.y) > R) return `Zu weit vom Lager (max. ${R} Felder).`;
   if (def?.nearWater) {
@@ -1313,7 +1475,10 @@ export function snapshot(s) {
 }
 
 export function buildingsList(s) {
-  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: V.fieldVariant(b), a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null }));
+  const lineAt = new Map();
+  for (const b of s.game.buildings) if (D.buildings[b.type]?.line) lineAt.set(b.x + ',' + b.y, b.type);
+  const mask = (b) => (lineAt.get((b.x + 1) + ',' + b.y) === b.type ? 1 : 0) | (lineAt.get(b.x + ',' + (b.y + 1)) === b.type ? 2 : 0) | (lineAt.get((b.x - 1) + ',' + b.y) === b.type ? 4 : 0) | (lineAt.get(b.x + ',' + (b.y - 1)) === b.type ? 8 : 0);
+  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: D.buildings[b.type]?.line ? 'm' + mask(b) : V.fieldVariant(b), line: !!D.buildings[b.type]?.line, u: !!b.unpaid, a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null }));
 }
 
 export function info(s) {

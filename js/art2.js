@@ -583,6 +583,33 @@ for (const v of ['b', 's1', 's2', 's3', 'r']) {
   DRAW_B2['feld:' + v] = (g) => field(g, v, 'feld');
   DRAW_B2['garten:' + v] = (g) => field(g, v, 'garten');
 }
+// Dornenhecke als Feld-Stück: verbindet sich mit Nachbarfeldern (Bitmaske 1=x+1, 2=y+1, 4=x-1, 8=y-1)
+function thornClump(g, x, y, rnd, sz) {
+  g.beginFill(0x000000, 0.13); g.drawEllipse(x + 1.2, y + 0.8, 3.6 * sz, 1.5 * sz); g.endFill();
+  g.lineStyle(0.55, 0x4a3420, 1);
+  for (let k = 0; k < 6; k++) { const a = -Math.PI * (0.08 + 0.84 * rnd()); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 4.2 * sz, y + Math.sin(a) * 5.2 * sz); }
+  g.lineStyle(0.4, 0x6a4a2a, 1);
+  for (let k = 0; k < 4; k++) { const a = -Math.PI * rnd(); const r = 2 + rnd() * 2; g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.lineTo(x + Math.cos(a) * r + (rnd() - 0.5) * 2, y + Math.sin(a) * r - 1.2); }
+  g.lineStyle(0);
+  g.beginFill(0x3f5f24, 0.95); for (let k = 0; k < 4; k++) g.drawCircle(x + (rnd() - 0.5) * 5 * sz, y - rnd() * 4.5 * sz, 0.75); g.endFill();
+  g.beginFill(0x5f8a34, 0.9); for (let k = 0; k < 2; k++) g.drawCircle(x + (rnd() - 0.5) * 4 * sz, y - 1 - rnd() * 4 * sz, 0.55); g.endFill();
+  if (rnd() < 0.55) { g.beginFill(0x9a2a2a); g.drawCircle(x + (rnd() - 0.5) * 4, y - rnd() * 3.5, 0.45); g.endFill(); }
+}
+function hedge(g, m) {
+  const rnd = seeded(40 + m);
+  const dirs = [[1, 16, 8], [2, -16, 8], [4, -16, -8], [8, 16, -8]].filter(([b]) => m & b);
+  const pts = [];
+  if (!dirs.length) { for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; pts.push([Math.cos(a) * 9, Math.sin(a) * 4.5]); } }
+  else {
+    pts.push([0, 0]);
+    for (const [, ex, ey] of dirs) for (let t = 1; t <= 5; t++) pts.push([ex * t / 5, ey * t / 5]);
+  }
+  pts.sort((a, b) => a[1] - b[1]);
+  for (const [x, y] of pts) thornClump(g, x + (rnd() - 0.5) * 0.8, y + (rnd() - 0.5) * 0.6, rnd, 1.15 + rnd() * 0.3);
+}
+for (let m = 0; m < 16; m++) DRAW_B2['dornenhecke:m' + m] = (g) => hedge(g, m);
+DRAW_B2.dornenhecke = DRAW_B2['dornenhecke:m5'];
+
 DRAW_B2.feld = DRAW_B2['feld:s3'];
 DRAW_B2.garten = DRAW_B2['garten:s3'];
 

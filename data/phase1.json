@@ -158,14 +158,14 @@
     },
     "dornenhecke": {
       "name": "Dornenhecke",
-      "desc": "Ring aus Dornenzweigen. Hält Wölfe und Füchse fern: mehr Sicherheit.",
+      "desc": "Dornenzweige, Feld für Feld gezogen. Hält Wölfe und Füchse fern: mehr Sicherheit. Mit gedrückter Maustaste über mehrere Felder ziehen. Kosten pro Feld.",
       "cost": {
-        "holz": 4,
-        "fasern": 6
+        "holz": 1,
+        "fasern": 2
       },
-      "work": 3,
+      "work": 1,
       "safety": 5,
-      "max": 2
+      "line": true
     }
   },
   "animals": {
@@ -192,6 +192,26 @@
       "hide": 1,
       "chance": 0.3,
       "speed": 3.2
+    },
+    "wolf": {
+      "name": "Wolf",
+      "art": "einen",
+      "meat": 6,
+      "hide": 1,
+      "chance": 0.22,
+      "speed": 5,
+      "predator": true,
+      "strength": 2.2
+    },
+    "baer": {
+      "name": "Bär",
+      "art": "einen",
+      "meat": 30,
+      "hide": 2,
+      "chance": 0.12,
+      "speed": 3.8,
+      "predator": true,
+      "strength": 6
     }
   },
   "names": [
@@ -239,7 +259,7 @@
     "wandererMinAttract": 45,
     "stammPeople": 5,
     "stammDays": 10,
-    "actionSpeed": 2.0
+    "actionSpeed": 2.4
   },
   "difficulty": {
     "_info": "needs = wie schnell Hunger/Durst steigen, work = Ertrag und Baugeschwindigkeit, cold = Kälteverlust, spoil = Verderb, fox = Diebstahl, attract = Zuschlag auf die Wanderer-Schwelle, start = Startvorrat, bushes = Beerenbüsche in Lagernähe",

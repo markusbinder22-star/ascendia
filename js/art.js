@@ -442,6 +442,43 @@ function drawAnimal(g, kind, frame) {
     g.lineStyle(0);
     return;
   }
+  if (kind === 'wolf') {
+    shadow(g, 0, 0, 7, 2.4, 0.25);
+    const leg = (x, dx, c) => { g.lineStyle(1.2, c, 1); g.moveTo(x, -6.5); g.lineTo(x + dx, -0.3); g.lineStyle(0); g.beginFill(c); g.drawEllipse(x + dx + 0.3, -0.3, 0.8, 0.4); g.endFill(); };
+    leg(-4, -step * 1.6, 0x4a4844); leg(3.6, step * 1.6, 0x4a4844); leg(-3, step * 1.6, 0x5e5b56); leg(4.6, -step * 1.6, 0x5e5b56);
+    // Schwanz
+    g.beginFill(0x5c5954); g.drawPolygon([-5.5, -8.2, -9.5, -6.5 + step * 0.4, -10.2, -4.6 + step * 0.4, -6, -6.8]); g.endFill();
+    g.beginFill(0x2e2c2a); g.drawEllipse(-9.6, -5.2 + step * 0.4, 0.9, 0.7); g.endFill();
+    // Körper: grau, heller Bauch, dunkler Rücken
+    g.beginFill(0x6e6a64); g.drawEllipse(0, -8, 6.2, 2.9); g.endFill();
+    g.beginFill(0xb8b2a8); g.drawEllipse(0.4, -6.3, 4.6, 1.1); g.endFill();
+    g.beginFill(0x4c4946); g.drawEllipse(-0.6, -9.8, 4.8, 1.2); g.endFill();
+    g.beginFill(0x7c7870); g.drawEllipse(3.8, -8.8, 2.6, 2.4); g.endFill(); // Halskrause
+    const hx = graze ? 7.2 : 7.4, hy = graze ? -4.8 : -11.2;
+    g.beginFill(0x6e6a64); g.drawEllipse(hx, hy, 2.2, 1.8); g.endFill();
+    g.beginFill(0x8a857c); g.drawPolygon([hx + 1, hy - 0.4, hx + 4.4, hy + 0.6, hx + 4.2, hy + 1.4, hx + 1, hy + 1.4]); g.endFill();
+    g.beginFill(0x1a1a1a); g.drawCircle(hx + 4.3, hy + 0.9, 0.45); g.endFill();
+    g.beginFill(0xe8c040); g.drawCircle(hx + 0.9, hy - 0.5, 0.42); g.endFill();
+    g.beginFill(0x4c4946); g.drawPolygon([hx - 1.2, hy - 1.2, hx - 0.6, hy - 3.8, hx + 0.4, hy - 1.4]); g.drawPolygon([hx + 0.2, hy - 1.4, hx + 0.9, hy - 3.6, hx + 1.5, hy - 1.1]); g.endFill();
+    g.lineStyle(0.4, 0x8e8a82, 0.8); for (let k = -4; k <= 3; k += 1.4) { g.moveTo(k, -10.4); g.lineTo(k - 0.5, -11.2); } g.lineStyle(0);
+    return;
+  }
+  if (kind === 'baer') {
+    shadow(g, 0, 0, 9, 3.2, 0.28);
+    const leg = (x, dx, c) => { g.beginFill(c); g.drawRoundedRect(x - 1.3 + dx, -6, 2.6, 6, 1.1); g.endFill(); g.beginFill(0x2a1c12); g.drawEllipse(x + dx, -0.3, 1.5, 0.6); g.endFill(); };
+    leg(-5, -step, 0x4a3220); leg(4, step, 0x4a3220);
+    g.beginFill(0x5e4028); g.drawEllipse(0, -9.5, 8, 5); g.endFill();
+    g.beginFill(0x6e4c30); g.drawEllipse(-1, -11.5, 6, 2.6); g.endFill();
+    g.beginFill(0x7a5636); g.drawEllipse(-2, -12.8, 3.5, 1.1); g.endFill(); // Buckel-Licht
+    leg(-3.5, step, 0x5e4028); leg(5.4, -step, 0x5e4028);
+    const hx = graze ? 8.6 : 8.4, hy = graze ? -6 : -11;
+    g.beginFill(0x5e4028); g.drawCircle(hx, hy, 3); g.endFill();
+    g.beginFill(0x8a6a48); g.drawEllipse(hx + 2.8, hy + 0.9, 1.7, 1.3); g.endFill();
+    g.beginFill(0x1a1a1a); g.drawCircle(hx + 4.2, hy + 0.6, 0.55); g.drawCircle(hx + 0.8, hy - 0.8, 0.45); g.endFill();
+    g.beginFill(0x4a3220); g.drawCircle(hx - 1.6, hy - 2.6, 1.1); g.drawCircle(hx + 1, hy - 2.9, 1.1); g.endFill();
+    g.lineStyle(0.45, 0x7a5a3a, 0.7); for (let k = -6; k <= 5; k += 1.6) { g.moveTo(k, -13.2); g.lineTo(k - 0.6, -14); } g.lineStyle(0);
+    return;
+  }
   // Wildschwein
   shadow(g, 0, 0, 6.5, 2.4, 0.25);
   g.lineStyle(1.4, 0x2e241c, 1);
@@ -460,7 +497,7 @@ function drawAnimal(g, kind, frame) {
 }
 export function animalTextures(renderer) {
   const out = {};
-  for (const kind of ['hase', 'hirsch', 'wildschwein']) {
+  for (const kind of ['hase', 'hirsch', 'wildschwein', 'wolf', 'baer']) {
     out[kind] = {};
     for (const f of ['idle', 'walk0', 'walk1', 'graze']) out[kind][f] = bake(renderer, (g) => drawAnimal(g, kind, f), AN_REGION);
   }

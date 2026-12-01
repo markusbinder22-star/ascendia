@@ -695,6 +695,10 @@ export class IsoRenderer {
         big.addChild(sp);
         return sp;
       };
+      if (!b.done && b.line) {
+        b.ghostSprite = add((b.v && this.buildTex[b.type + ':' + b.v]) || this.buildTex[b.type], b.u ? 0.22 : 0.35 + 0.55 * (b.progress / Math.max(1, b.work)), 0.1);
+        continue;
+      }
       if (!b.done) {
         add(this.buildTex.baustelle);
         b.ghostSprite = add(this.buildTex[b.type], 0.25 + 0.6 * (b.progress / Math.max(1, b.work)), 0.1);
@@ -941,12 +945,12 @@ export class IsoRenderer {
     for (const b of list) {
       seen.add(b.id);
       const old = this.bmap.get(b.id);
-      if (!old || old.done !== b.done || old.type !== b.type || old.v !== b.v) {
+      if (!old || old.done !== b.done || old.type !== b.type || old.v !== b.v || old.u !== b.u) {
         dirty.add(chunkOfB(b));
         this.bmap.set(b.id, { ...b });
       } else {
         old.progress = b.progress; old.burning = b.burning; old.a = b.a;
-        if (old.ghostSprite && !old.ghostSprite.destroyed) old.ghostSprite.alpha = 0.25 + 0.6 * (b.progress / Math.max(1, b.work));
+        if (old.ghostSprite && !old.ghostSprite.destroyed) old.ghostSprite.alpha = b.line ? (b.u ? 0.22 : 0.35 + 0.55 * (b.progress / Math.max(1, b.work))) : 0.25 + 0.6 * (b.progress / Math.max(1, b.work));
       }
     }
     for (const [id, b] of this.bmap) if (!seen.has(id)) { dirty.add(chunkOfB(b)); this.bmap.delete(id); }
@@ -975,7 +979,49 @@ export class IsoRenderer {
     this.ghost.anchor.set(t.ax, t.ay);
     this._placeGhost();
   }
+  /** Felder von a nach b, Schritt für Schritt entlang der Kachelachsen (lückenlos) */
+  static lineBetween(a, b, max = 80) {
+    const out = [{ x: a.x, y: a.y }];
+    let x = a.x, y = a.y;
+    const dx = b.x - a.x, dy = b.y - a.y, n = Math.abs(dx) + Math.abs(dy);
+    for (let i = 1; i <= n && out.length < max; i++) {
+      // Fortschritt entlang der Geraden: die Achse nehmen, die weiter zurückliegt
+      const fx = dx ? (x - a.x) / dx : 1, fy = dy ? (y - a.y) / dy : 1;
+      if (fx <= fy && x !== b.x) x += Math.sign(dx); else if (y !== b.y) y += Math.sign(dy); else x += Math.sign(dx);
+      out.push({ x, y });
+    }
+    return out;
+  }
+  _drawLine(end) {
+    const tiles = IsoRenderer.lineBetween(this.lineStart, end);
+    this.lineTiles = tiles;
+    this.lineGhosts ??= [];
+    const key = new Set(tiles.map((t) => t.x + ',' + t.y));
+    const has = (x, y) => key.has(x + ',' + y);
+    tiles.forEach((t, k) => {
+      let sp = this.lineGhosts[k];
+      if (!sp) { sp = new PIXI.Sprite(); this.lineGhosts.push(sp); this.camera.addChild(sp); }
+      const m = (has(t.x + 1, t.y) ? 1 : 0) | (has(t.x, t.y + 1) ? 2 : 0) | (has(t.x - 1, t.y) ? 4 : 0) | (has(t.x, t.y - 1) ? 8 : 0);
+      const tex = this.buildTex[this.ghostType + ':m' + m] ?? this.buildTex[this.ghostType];
+      sp.texture = tex.tex; sp.anchor.set(tex.ax, tex.ay);
+      const i = t.y * this.world.w + t.x;
+      const p = this.tileToScreen(t.x, t.y, this.centerH[i]);
+      sp.position.set(p.x, p.y);
+      const ok = this.ghostValid ? this.ghostValid(t.x, t.y) : true;
+      sp.tint = ok ? 0xc8ffc8 : 0xff8080; sp.alpha = ok ? 0.9 : 0.5;
+      sp.visible = true;
+    });
+    for (let k = tiles.length; k < this.lineGhosts.length; k++) this.lineGhosts[k].visible = false;
+    this.ghost.visible = false;
+    this.onLineChange?.(tiles);
+  }
+  _clearLine() {
+    for (const sp of this.lineGhosts ?? []) sp.visible = false;
+    this.lineTiles = null;
+    this.onLineChange?.(null);
+  }
   _placeGhost() {
+    if (this.lineStart) return;
     if (!this.ghostType || !this.hover) { this.ghost.visible = false; return; }
     const i = this.hover.y * this.world.w + this.hover.x;
     const p = this.tileToScreen(this.hover.x, this.hover.y, this.centerH[i]);
@@ -1205,6 +1251,9 @@ export class IsoRenderer {
       pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       downPos = { x: e.offsetX, y: e.offsetY };
       dragging = false;
+      // Linien-Bau (Hecke, Zaun, Mauer): Ziehen setzt mehrere Felder statt die Karte zu verschieben
+      this.lineStart = e.button === 0 && pointers.size === 1 && this.ghostType && this.isLine?.(this.ghostType) ? this.pick(e.offsetX, e.offsetY) : null;
+      if (this.lineStart) this._drawLine(this.lineStart);
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1223,6 +1272,12 @@ export class IsoRenderer {
           return;
         }
         const dx = e.offsetX - prev.x, dy = e.offsetY - prev.y;
+        if (this.lineStart) {
+          pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+          const t = this.pick(e.offsetX, e.offsetY);
+          if (t && (t.x !== this.hover?.x || t.y !== this.hover?.y)) { this.hover = t; this._drawOverlay(); this._drawLine(t); }
+          return;
+        }
         if (!dragging && Math.hypot(e.offsetX - downPos.x, e.offsetY - downPos.y) > (this.ghostType ? 16 : 9)) dragging = true;
         if (dragging) this.panBy(dx, dy);
         pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
@@ -1238,6 +1293,13 @@ export class IsoRenderer {
     const up = (e) => {
       const wasPointer = pointers.has(e.pointerId);
       pointers.delete(e.pointerId);
+      if (this.lineStart) {
+        const tiles = e.type === 'pointerup' && e.button === 0 ? this.lineTiles : null;
+        this.lineStart = null; this._clearLine();
+        if (pointers.size === 0) dragging = false;
+        if (tiles?.length) this.onLinePlace?.(tiles);
+        return;
+      }
       if (wasPointer && !dragging && e.type === 'pointerup' && e.button === 2) {
         this.onRightClick?.(this.pick(e.offsetX, e.offsetY), this.pickEntity(e.offsetX, e.offsetY));
       }

@@ -15,6 +15,11 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 - **Krankheiten** (Husten, Fieber, Ruhr) hängen an Enge, Wasser, Abwechslung und Winter. Brunnen und Heiler helfen. **Geburten und Kinder.**
 - Baumenü mit Kategorien, gesperrte Gebäude zeigen, was fehlt.
 
+**Seit v0.5.2**
+- **Dornenhecke ziehen:** mit gedrückter Maustaste über mehrere Felder; Material wird pro Feld abgezogen. Fehlt Material, wartet das Feld, bis wieder genug da ist.
+- **Raubtiere:** Wölfe aus dem Wald, selten ein Bär aus den Bergen, vor allem im Winter. Vorher kommt eine Warnung („Wolfsgeheul im Norden“). Feuer, Hecke, viele Leute, Wachen und Speere (Werkzeug) halten sie fern; ein Angriff raubt Nahrung und verletzt, tötet aber nicht.
+- **Längerer Tag, kurze Nacht:** der helle Tag dauert ca. 2 Minuten, die Nacht ca. 20 Sekunden.
+
 **Stadt (Phase 3)**
 - **Forschung** mit Wissen aus der Schreibstube: Schrift, Münzgeld, Mathematik, Recht, Baukunst, Hygiene.
 - **Geldwirtschaft** ab dem Marktplatz: Taler, Preise aus Angebot und Nachfrage, Löhne, Steuer (Regler), Staatskasse zahlt Bauleute, Heiler, Lehrer, Schreiber und Wachen.
