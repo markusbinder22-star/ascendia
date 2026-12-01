@@ -13,6 +13,8 @@ export const TW = 64;        // Kachelbreite
 export const TH = 32;        // Kachelhöhe
 export const HSCALE = 0.5;   // Pixel pro feiner Höhenstufe (0..255 -> max ~128 px)
 const CHUNK = 16;
+const LOD_SMALL = 0.45;     // darunter werden Büsche, Steine, Schilf ausgeblendet
+const LOD_CACHE = 0.42;     // darunter werden Bäume pro Block als ein Bild zwischengespeichert
 
 const hex = (s) => parseInt(s.slice(1), 16);
 
@@ -78,17 +80,9 @@ uniform vec2 uSize;
 uniform float uTime;
 uniform vec3 uOcean;
 
-float hash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+uniform sampler2D uNoise; // vorberechnetes, kachelbares Rauschen (64 Einheiten pro Wiederholung)
+// Rauschen per Textur statt per Rechnung: 1 Zugriff statt 4 Hash-Berechnungen pro Aufruf
+float noise(vec2 p) { return texture2D(uNoise, p * (1.0 / 64.0)).r; }
 float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.03 + 5.2) * 0.3 + noise(p * 4.01 + 9.7) * 0.2; }
 
 vec4 tileAt(vec2 t) {
@@ -189,7 +183,7 @@ export class IsoRenderer {
     this.app = new PIXI.Application({
       resizeTo: host,
       backgroundColor: 0x1d4e7a,
-      antialias: true,
+      antialias: false, // Kantenglättung kostet viel Füllrate; Sprites sind ohnehin geglättet
       autoDensity: true,
       resolution: this._resolution(),
     });
@@ -209,6 +203,7 @@ export class IsoRenderer {
     this.onSelect = null;
     this.onCameraChange = null;
     this._bindInput();
+    this.app.renderer.on('resize', () => { this._viewDirty = true; });
     this.app.ticker.add(() => { this.shader.uniforms.uTime = (performance.now() / 1000) % 3600; this._update(); });
   }
 
@@ -223,7 +218,33 @@ export class IsoRenderer {
       uSize: old?.uSize ?? [1, 1],
       uTime: 0,
       uOcean: old?.uOcean ?? [0.11, 0.3, 0.48],
+      uNoise: this._noiseTexture(),
     });
+  }
+
+  /** 256×256 kachelbares Value-Noise (Periode 64), einmal erzeugt. */
+  _noiseTexture() {
+    if (this._noiseTex) return this._noiseTex;
+    const P = 64, R = 256, k = R / P;
+    const lat = new Float32Array(P * P);
+    let seed = 1234567;
+    for (let i = 0; i < lat.length; i++) { seed = (seed * 1103515245 + 12345) >>> 0; lat[i] = (seed >>> 8) / 16777216; }
+    const data = new Uint8Array(R * R * 4);
+    const sm = (t) => t * t * (3 - 2 * t);
+    for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+      const fx = x / k, fy = y / k;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      const tx = sm(fx - ix), ty = sm(fy - iy);
+      const a = lat[iy * P + ix], b = lat[iy * P + (ix + 1) % P];
+      const c = lat[((iy + 1) % P) * P + ix], d = lat[((iy + 1) % P) * P + (ix + 1) % P];
+      const v = (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+      const o = (y * R + x) * 4;
+      data[o] = data[o + 1] = data[o + 2] = Math.round(v * 255); data[o + 3] = 255;
+    }
+    this._noiseTex = PIXI.Texture.fromBuffer(data, R, R, {
+      scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: PIXI.MIPMAP_MODES.OFF, wrapMode: PIXI.WRAP_MODES.REPEAT,
+    });
+    return this._noiseTex;
   }
 
   /** Grafikqualität live umschalten: 'hoch' (Bodenstruktur, Wellen, Schaum) oder 'einfach'. */
@@ -287,23 +308,88 @@ export class IsoRenderer {
     this.world = world;
     this.terrain.removeChildren().forEach((c) => c.destroy({ children: true }));
     this._prepare();
-    this.terrain.addChild(this._buildOceanPlane());
+    this._ensureFeatureTextures();
+    this.terrain.addChild(this._buildOceanRing());
+    // Platzhalter pro Block in Malreihenfolge; Inhalt wird erst gebaut, wenn er sichtbar wird
     const cw = Math.ceil(world.w / CHUNK), ch = Math.ceil(world.h / CHUNK);
     const order = [];
     for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) order.push([cx, cy]);
     order.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[0] - b[0]);
-    for (const [cx, cy] of order) {
-      const mesh = this._buildChunkMesh(cx, cy);
-      mesh.cullable = true;
-      this.terrain.addChild(mesh);
-      const g = new PIXI.Graphics();
-      this._drawChunkFeatures(g, cx, cy);
-      g.cullable = true;
-      this.terrain.addChild(g);
-    }
+    this.chunks = order.map(([cx, cy]) => {
+      const node = new PIXI.Container();
+      node.visible = false;
+      this.terrain.addChild(node);
+      return { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null };
+    });
+    this._viewDirty = true;
     this.hover = null;
     this.selected = null;
     this._drawOverlay();
+  }
+
+  /** Bildschirm-Rechteck eines Blocks im Welt-Container (inkl. Höhe und Bäume). */
+  _chunkBounds(cx, cy) {
+    const w = this.world, CW = w.w + 1;
+    const x0 = cx * CHUNK, y0 = cy * CHUNK;
+    const x1 = Math.min(w.w, x0 + CHUNK), y1 = Math.min(w.h, y0 + CHUNK);
+    let maxH = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) maxH = Math.max(maxH, this.cornerH[y * CW + x]);
+    return {
+      minX: (x0 - y1) * (TW / 2) - TW / 2,
+      maxX: (x1 - y0) * (TW / 2) + TW / 2,
+      minY: (x0 + y0 - 1) * (TH / 2) - maxH - 40, // 40 px Luft für Baumkronen
+      maxY: (x1 + y1) * (TH / 2) + TH,
+    };
+  }
+
+  _buildChunk(c) {
+    c.node.addChild(this._buildChunkMesh(c.cx, c.cy));
+    const { big, small } = this._buildChunkFeatures(c.cx, c.cy);
+    c.node.addChild(big, small);
+    c.small = small;
+    c.big = big;
+    big.cacheAsBitmapResolution = 0.75;
+    small.visible = this.zoom >= LOD_SMALL;
+    c.built = true;
+  }
+
+  /**
+   * Pro Bild: nur Blöcke im sichtbaren Ausschnitt anzeigen. Noch nicht gebaute sichtbare
+   * Blöcke werden sofort gebaut, unsichtbare im Hintergrund mit Zeitbudget vorbereitet.
+   */
+  _updateVisibility() {
+    if (!this.chunks) return;
+    const W = this.app.screen.width, H = this.app.screen.height;
+    const m = 0.15; // Rand, damit beim Schieben nichts aufploppt
+    const a = this.camera.toLocal(new PIXI.Point(-W * m, -H * m));
+    const b = this.camera.toLocal(new PIXI.Point(W * (1 + m), H * (1 + m)));
+    const showSmall = this.zoom >= LOD_SMALL;
+    const cache = this.zoom < LOD_CACHE;
+    let switches = 0, pending = false;
+    for (const c of this.chunks) {
+      const bb = c.bounds;
+      const vis = bb.maxX >= a.x && bb.minX <= b.x && bb.maxY >= a.y && bb.minY <= b.y;
+      if (vis && !c.built) this._buildChunk(c);
+      c.node.visible = vis;
+      if (c.small) c.small.visible = showSmall;
+      // Zwischenspeichern nur für sichtbare Blöcke; beim Hineinzoomen wieder echte Sprites
+      // max. 10 Umschaltungen pro Bild, damit beim Zoomen kein Hänger entsteht
+      if (c.big && vis && c.big.cacheAsBitmap !== cache) {
+        if (switches < 10) { c.big.cacheAsBitmap = cache; switches++; } else pending = true;
+      }
+    }
+    this._viewDirty = pending;
+  }
+
+  /** Leerlauf: restliche Blöcke vorbauen, max. ~4 ms pro Bild. */
+  _prebuild() {
+    if (!this.chunks) return;
+    const t0 = performance.now();
+    for (const c of this.chunks) {
+      if (c.built) continue;
+      this._buildChunk(c);
+      if (performance.now() - t0 > 4) break;
+    }
   }
 
   /** Eckhöhen, Licht und Kachel-Textur vorberechnen. */
@@ -407,59 +493,93 @@ export class IsoRenderer {
     return new PIXI.Mesh(geom, this.shader);
   }
 
-  /** Meer rund um die Karte, damit kein leerer Rand sichtbar ist. */
-  _buildOceanPlane() {
+  /** Meer rund um die Karte (nur außerhalb, damit nichts doppelt gezeichnet wird). */
+  _buildOceanRing() {
     const w = this.world, P = Math.max(w.w, w.h) * 2;
-    const c = [[-P, -P], [w.w + P, -P], [w.w + P, w.h + P], [-P, w.h + P]];
-    const pos = [], wld = [];
-    for (const [x, y] of c) {
-      const p = this.tileToScreen(x - 0.5, y - 0.5, 0);
-      pos.push(p.x, p.y); wld.push(x - 0.5, y - 0.5);
-    }
+    const x0 = -0.5, y0 = -0.5, x1 = w.w - 0.5, y1 = w.h - 0.5;
+    const quads = [
+      [-P, -P, x1 + P, y0], // hinten
+      [-P, y1, x1 + P, y1 + P], // vorne
+      [-P, y0, x0, y1], // links
+      [x1, y0, x1 + P, y1], // rechts
+    ];
+    const pos = [], wld = [], idx = [];
+    quads.forEach(([ax, ay, bx, by], q) => {
+      for (const [x, y] of [[ax, ay], [bx, ay], [bx, by], [ax, by]]) {
+        const p = this.tileToScreen(x, y, 0);
+        pos.push(p.x, p.y); wld.push(x, y);
+      }
+      const o = q * 4;
+      idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    });
     const geom = new PIXI.Geometry()
       .addAttribute('aVertexPosition', new Float32Array(pos), 2)
       .addAttribute('aWorld', new Float32Array(wld), 2)
-      .addAttribute('aLight', new Float32Array([1, 1, 1, 1]), 1)
-      .addIndex(new Uint16Array([0, 1, 2, 0, 2, 3]));
+      .addAttribute('aLight', new Float32Array(pos.length / 2).fill(1), 1)
+      .addIndex(new Uint16Array(idx));
     return new PIXI.Mesh(geom, this.shader);
   }
 
-  _drawChunkFeatures(g, cx, cy) {
+  /** Bäume, Felsen usw. einmal als Textur vorzeichnen; danach sind es nur noch Sprites. */
+  _ensureFeatureTextures() {
+    if (this.featTex) return;
+    this.featTex = {};
+    const draw = {
+      [F.TREE]: (g) => this._tree(g, 0, 0, 1), [F.PINE]: (g) => this._pine(g, 0, 0, 1),
+      [F.JUNGLE]: (g) => this._jungle(g, 0, 0, 1), [F.ROCK]: (g) => this._rock(g, 0, 0, 1),
+      [F.REED]: (g) => this._reed(g, 0, 0, 1), [F.BUSH]: (g) => this._bush(g, 0, 0, 1),
+      [F.CACTUS]: (g) => this._cactus(g, 0, 0, 1), [F.ACACIA]: (g) => this._acacia(g, 0, 0, 1),
+    };
+    for (const [f, fn] of Object.entries(draw)) {
+      const g = new PIXI.Graphics();
+      fn(g);
+      const bnd = g.getLocalBounds();
+      const tex = this.app.renderer.generateTexture(g, { resolution: 3, scaleMode: PIXI.SCALE_MODES.LINEAR });
+      this.featTex[f] = { tex, ax: -bnd.x / bnd.width, ay: -bnd.y / bnd.height };
+      g.destroy();
+    }
+  }
+
+  /** Objekte eines Blocks als Sprites; Kleinkram (Büsche, Steine, Schilf) separat für Detailstufen. */
+  _buildChunkFeatures(cx, cy) {
     const w = this.world;
+    const big = new PIXI.Container(), small = new PIXI.Container();
     const x0 = cx * CHUNK, y0 = cy * CHUNK;
     const x1 = Math.min(w.w, x0 + CHUNK), y1 = Math.min(w.h, y0 + CHUNK);
+    const spots = [[-12, -2], [10, -4], [0, 5], [-2, -9], [13, 4]];
     for (let s = x0 + y0; s <= x1 - 1 + y1 - 1; s++) {
       for (let x = x0; x < x1; x++) {
         const y = s - x;
         if (y < y0 || y >= y1) continue;
         const i = y * w.w + x;
-        if (!w.feature[i]) continue;
-        this._drawFeature(g, x, y, this.tileToScreen(x, y, this.centerH[i]), w.feature[i]);
+        const f = w.feature[i];
+        if (!f) continue;
+        const c = this.tileToScreen(x, y, this.centerH[i]);
+        const r1 = hash2(x, y, 11), r2 = hash2(x, y, 23), r3 = hash2(x, y, 31);
+        const isTree = f === F.TREE || f === F.PINE || f === F.JUNGLE;
+        const count = isTree ? 2 + Math.floor(r1 * 3) : 1 + Math.floor(r2 * 2);
+        const target = (f === F.ROCK || f === F.REED || f === F.BUSH) ? small : big;
+        const ft = this.featTex[f];
+        // innerhalb der Kachel von hinten nach vorne sortieren
+        const items = [];
+        for (let k = 0; k < count; k++) {
+          const sp = spots[(k + Math.floor(r3 * 5)) % spots.length];
+          items.push([c.x + sp[0] + (hash2(x + k, y, 41) - 0.5) * 6, c.y + sp[1] + (hash2(x, y + k, 43) - 0.5) * 4, k]);
+        }
+        items.sort((p, q) => p[1] - q[1]);
+        for (const [px, py, k] of items) {
+          const sc = 0.85 + hash2(x + k, y + k, 47) * 0.35;
+          const sp = new PIXI.Sprite(ft.tex);
+          sp.anchor.set(ft.ax, ft.ay);
+          sp.position.set(px, py);
+          sp.scale.set(sc);
+          const v = 215 + Math.floor(hash2(x + k, y - k, 53) * 40);
+          sp.tint = (v << 16) | (v << 8) | v;
+          target.addChild(sp);
+        }
       }
     }
-  }
-
-  _drawFeature(g, x, y, c, f) {
-    if (!f) return;
-    const r1 = hash2(x, y, 11), r2 = hash2(x, y, 23), r3 = hash2(x, y, 31);
-    const spots = [[-12, -2], [10, -4], [0, 5], [-2, -9], [13, 4]];
-    const count = (f === F.TREE || f === F.PINE || f === F.JUNGLE) ? 2 + Math.floor(r1 * 3) : 1 + Math.floor(r2 * 2);
-    for (let k = 0; k < count; k++) {
-      const sp = spots[(k + Math.floor(r3 * 5)) % spots.length];
-      const px = c.x + sp[0] + (hash2(x + k, y, 41) - 0.5) * 6;
-      const py = c.y + sp[1] + (hash2(x, y + k, 43) - 0.5) * 4;
-      const s = 0.85 + hash2(x + k, y + k, 47) * 0.35;
-      switch (f) {
-        case F.TREE: this._tree(g, px, py, s); break;
-        case F.PINE: this._pine(g, px, py, s); break;
-        case F.JUNGLE: this._jungle(g, px, py, s); break;
-        case F.ROCK: this._rock(g, px, py, s); break;
-        case F.REED: this._reed(g, px, py, s); break;
-        case F.BUSH: this._bush(g, px, py, s); break;
-        case F.CACTUS: this._cactus(g, px, py, s); break;
-        case F.ACACIA: this._acacia(g, px, py, s); break;
-      }
-    }
+    return { big, small };
   }
 
   _shadow(g, x, y, r) {
@@ -563,6 +683,7 @@ export class IsoRenderer {
     const before = this.camera.toLocal(new PIXI.Point(a.x, a.y));
     this.zoom = nz;
     this.camera.scale.set(nz);
+    this._viewDirty = true;
     const after = this.camera.toGlobal(before);
     this.camera.position.x += a.x - after.x;
     this.camera.position.y += a.y - after.y;
@@ -578,6 +699,7 @@ export class IsoRenderer {
 
   _cameraChanged() {
     this._clampCamera();
+    this._viewDirty = true;
     this.onCameraChange?.();
   }
 
@@ -667,6 +789,8 @@ export class IsoRenderer {
   }
 
   _update() {
+    if (this._viewDirty) this._updateVisibility();
+    else this._prebuild();
     if (!this.keys.size) return;
     const sp = 12 * this.app.ticker.deltaTime;
     let dx = 0, dy = 0;

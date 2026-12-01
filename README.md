@@ -53,3 +53,13 @@ Direktes Öffnen der `index.html` per Doppelklick funktioniert nicht, weil Brows
 ## Lizenzen
 
 PixiJS: MIT-Lizenz, siehe `vendor/PIXI-LICENSE.txt`.
+
+## Performance-Regeln
+
+- Karte in Blöcke à 16×16 Felder geteilt. Gezeichnet wird nur, was im Bildausschnitt liegt;
+  ein Block wird erst gebaut, wenn er sichtbar wird, der Rest im Leerlauf mit ~4 ms pro Bild.
+- Bäume, Felsen usw. sind Sprites aus einmal vorgezeichneten Texturen (gebündelt gezeichnet).
+- Detailstufen: unter Zoom 0,45 werden Büsche, Steine, Schilf ausgeblendet; unter 0,42 werden
+  Bäume pro Block als ein Bild zwischengespeichert (max. 10 Blöcke pro Bild umgeschaltet).
+- Shader-Rauschen kommt aus einer Textur statt aus Rechnungen; nichts wird doppelt gezeichnet.
+- Neue Objekte (Häuser, Figuren) müssen sich an dieses Block-System hängen.
