@@ -31,9 +31,46 @@ export function ensureVillage(s) {
   g.villageDays ??= 0;
   for (const k of Object.keys(D.resources)) g.stock[k] ??= 0;
   for (const p of g.people) {
+    if (p.skill.holz == null) { const n = makeSkills(); for (const k of Object.keys(n)) if (!['sammeln', 'jagen', 'bauen', 'handwerk'].includes(k)) p.skill[k] = n[k]; }
     p.skill.handwerk ??= +(0.7 + rnd() * 0.6).toFixed(2);
     p.edu ??= 0;
   }
+}
+
+// ---------- Naturell: Stärken und Schwächen ----------
+export const SKILL_NAMES = { sammeln: 'Sammeln', jagen: 'Jagen', fischen: 'Fischen', holz: 'Holz fällen', stein: 'Steine brechen', bauen: 'Bauen', handwerk: 'Handwerk', feld: 'Feldarbeit' };
+const STRONG_TXT = { sammeln: 'findet überall Beeren und Nüsse', jagen: 'geschickt mit dem Speer', fischen: 'hat Geduld am Wasser', holz: 'kräftig mit der Axt', stein: 'stark wie ein Ochse', bauen: 'baut flink und sauber', handwerk: 'geschickte Hände', feld: 'hat ein Händchen für Pflanzen' };
+/** Welche Fähigkeit eine Arbeit braucht */
+export const JOB_SKILL = { sammeln: 'sammeln', fasern: 'sammeln', kraeuter: 'sammeln', jagen: 'jagen', fischen: 'fischen', holz: 'holz', stein: 'stein', bauen: 'bauen', handwerk: 'handwerk', feld: 'feld' };
+export function makeSkills() {
+  const sk = {};
+  for (const k of Object.keys(SKILL_NAMES)) sk[k] = +(0.8 + rnd() * 0.25).toFixed(2);
+  const keys = Object.keys(SKILL_NAMES).sort(() => rnd() - 0.5);
+  const nStrong = rnd() < 0.45 ? 2 : 1;
+  for (let i = 0; i < nStrong; i++) sk[keys[i]] = +(1.3 + rnd() * 0.3).toFixed(2);
+  sk[keys[nStrong]] = +(0.5 + rnd() * 0.15).toFixed(2);
+  if (rnd() < 0.4) sk[keys[nStrong + 1]] = +(0.55 + rnd() * 0.15).toFixed(2);
+  return sk;
+}
+export function skillOf(p, job) { const k = JOB_SKILL[job]; return k ? (p.skill?.[k] ?? 1) : 1; }
+/** Beschreibung fürs Personen-Panel */
+export function traitsOf(p) {
+  const e = Object.entries(p.skill ?? {});
+  return {
+    strong: e.filter(([, v]) => v >= 1.25).sort((a, b) => b[1] - a[1]).map(([k]) => ({ k, name: SKILL_NAMES[k], txt: STRONG_TXT[k] })),
+    weak: e.filter(([, v]) => v < 0.72).map(([k]) => ({ k, name: SKILL_NAMES[k] })),
+  };
+}
+/** Passt die Arbeit nicht zum Naturell, wird öfter gefaulenzt. Liefert true, wenn die Person gerade keine Lust hat. */
+export function lazyCheck(s, p, job) {
+  const f = skillOf(p, job);
+  if (f >= 0.8 || p.player) return false;
+  if (rnd() >= (0.85 - f) * 1.4) return false;
+  const now = G.absHours(s.time);
+  p.task = { k: 'idle', until: now + 0.6 + rnd() * 1.2, sit: true };
+  p.path = null;
+  p.act = `Hat keine Lust auf ${D.jobs[job]?.name ?? job} (liegt ${p.name} nicht)`;
+  return true;
 }
 
 // ---------- Hilfen ----------
@@ -162,11 +199,27 @@ export function hourly(s) {
     const want = (g.fest.until > now && (h >= 17 || h < 2)) || (h >= 19 && h < 23 && G.members(s).length >= 6);
     if (!!b.burning !== want) { b.burning = want; G.markBuildingsDirty(); }
   }
+  docksHourly(s);
   // Wachen gehen Streife: aktiv solange sie arbeiten
   for (const b of g.buildings) {
     if (!b.done || !D.buildings[b.type]?.job) continue;
     const working = g.people.some((p) => p.task?.id === b.id && p.task.phase === 'work');
     if (!!b.active !== working && b.type !== 'heiler') { b.active = working; G.markBuildingsDirty(); }
+  }
+}
+
+// ---------- Boote ----------
+/** Fischen nahe einem Bootssteg bringt mehr */
+export function dockBonus(s, tile) {
+  const W = s.world.w, x = tile % W, y = (tile / W) | 0;
+  return s.game.buildings.some((b) => b.done && b.type === 'bootssteg' && Math.abs(b.x - x) + Math.abs(b.y - y) <= 14) ? 1.6 : 1;
+}
+function docksHourly(s) {
+  const g = s.game;
+  for (const b of g.buildings) {
+    if (!b.done || (b.type !== 'bootssteg' && b.type !== 'hafen')) continue;
+    const on = b.type === 'hafen' ? !!g.expedition : g.people.some((p) => p.task?.k === 'gather' && p.task.job === 'fischen' && Math.abs(p.x - b.x) + Math.abs(p.y - b.y) <= 14);
+    if (!!b.active !== on) { b.active = on; G.markBuildingsDirty(); }
   }
 }
 
@@ -674,7 +727,7 @@ export function actV(s, p, dt) {
       if (!b || fieldNeedsWork(s, b) !== t.mode) { p.task = null; return true; }
       if (!G.move(s, p, dt)) return true;
       p.anim = 'work';
-      t.left -= dt * workMul(s, p, 'farm') * (p.skill.sammeln ?? 1);
+      t.left -= dt * workMul(s, p, 'farm') * (p.skill.feld ?? 1);
       if (t.left > 0) return true;
       const cd = cropDef(b);
       if (t.mode === 'sow') {

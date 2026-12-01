@@ -25,10 +25,12 @@ function sendWorld(kind) {
   const copy = {
     w: w.w, h: w.h, seedText: w.seedText, start: w.start,
     height: w.height.slice(), biome: w.biome.slice(), feature: w.feature.slice(), flags: w.flags.slice(),
+    explored: w.explored ? w.explored.slice() : null,
   };
   post({ type: 'world', kind, world: copy, meta: meta(), buildings: G.buildingsList(state), ents: G.snapshot(state), info: G.info(state) },
     [copy.height.buffer, copy.biome.buffer, copy.feature.buffer, copy.flags.buffer]);
   G.takeTileChanges();
+  G.takeFogChanges();
   G.takeBuildingsDirty();
 }
 
@@ -42,6 +44,8 @@ function sendUpdate(force) {
   const msg = { type: 'tick', meta: meta(), ents: G.snapshot(state), events: G.takeEvents() };
   const tiles = G.takeTileChanges();
   if (tiles.length) msg.tiles = tiles;
+  const fog = G.takeFogChanges();
+  if (fog.length) msg.fog = fog;
   if (G.takeBuildingsDirty()) msg.buildings = G.buildingsList(state);
   if (force || now - infoAt > 250 || msg.events.length) { msg.info = G.info(state); infoAt = now; }
   post(msg);

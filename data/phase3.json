@@ -31,6 +31,16 @@
       "desc": "Zweistöckiges Haus aus Balken, Lehm und Ziegeldach. Schlafplatz für 8, warm und angesehen.",
       "cost": { "bretter": 18, "lehm": 14, "stein": 10 }, "work": 18, "beds": 8, "shelter": 0.96, "prestige": true
     },
+    "hafen": {
+      "name": "Hafen", "cat": "versorgung", "req": "baukunst",
+      "desc": "Kai mit Lagerhaus und einem Segelschiff. Schickt Erkundungsfahrten übers Meer: Sie entdecken fernes Land, Nachbarvölker und bringen Waren mit. Muss direkt am Wasser stehen.",
+      "cost": { "bretter": 30, "stein": 20, "stoff": 8 }, "work": 24, "shore": 1, "max": 1, "harbor": true
+    },
+    "steinmauer": {
+      "name": "Steinmauer", "cat": "versorgung", "stage": "stadt",
+      "desc": "Mauer aus behauenen Steinen mit Zinnen. Schützt die Stadt fast vollständig. Über eine Palisade gezogen wird sie ausgebaut.",
+      "cost": { "stein": 4, "lehm": 1 }, "work": 4, "safety": 12, "line": true, "guard": 0.7
+    },
     "badehaus": {
       "name": "Badehaus", "cat": "versorgung", "req": "hygiene",
       "desc": "Warmes Wasser und Seife: deutlich weniger Krankheiten im ganzen Ort. Verbraucht Holz und Wasser.",
@@ -48,17 +58,17 @@
     }
   },
   "research": {
-    "schrift": { "name": "Schrift", "cost": 120, "desc": "Zeichen für Zahlen und Namen. Grundlage für Verwaltung und Stadt.", "unlocks": "Schule, Lehren" },
-    "muenzgeld": { "name": "Münzgeld", "cost": 180, "needs": ["schrift"], "desc": "Kleine Metallstücke mit festem Wert ersetzen den Tausch.", "unlocks": "Marktplatz, Taverne, Geldwirtschaft" },
-    "mathematik": { "name": "Mathematik", "cost": 200, "needs": ["schrift"], "desc": "Rechnen, Messen, Planen: Handwerk +10 %.", "unlocks": "Bibliothek, +10 % Handwerk" },
-    "recht": { "name": "Recht", "cost": 200, "needs": ["schrift"], "desc": "Geschriebene Regeln statt Faustrecht.", "unlocks": "Wachhaus, Wache" },
-    "baukunst": { "name": "Baukunst", "cost": 260, "needs": ["mathematik"], "desc": "Fachwerk, Balken und Ziegel: größere Häuser, Bauen +25 %.", "unlocks": "Fachwerkhaus, +25 % Bauen" },
-    "hygiene": { "name": "Hygiene", "cost": 240, "needs": ["schrift", "heilkunde"], "desc": "Sauberkeit verhindert Krankheit: −25 % Krankheiten.", "unlocks": "Badehaus, −25 % Krankheit" }
+    "schrift": { "name": "Schrift", "cost": 200, "desc": "Zeichen für Zahlen und Namen. Grundlage für Verwaltung und Stadt.", "unlocks": "Schule, Lehren" },
+    "muenzgeld": { "name": "Münzgeld", "cost": 300, "needs": ["schrift"], "desc": "Kleine Metallstücke mit festem Wert ersetzen den Tausch.", "unlocks": "Marktplatz, Taverne, Geldwirtschaft" },
+    "mathematik": { "name": "Mathematik", "cost": 320, "needs": ["schrift"], "desc": "Rechnen, Messen, Planen: Handwerk +10 %.", "unlocks": "Bibliothek, +10 % Handwerk" },
+    "recht": { "name": "Recht", "cost": 320, "needs": ["schrift"], "desc": "Geschriebene Regeln statt Faustrecht.", "unlocks": "Wachhaus, Wache" },
+    "baukunst": { "name": "Baukunst", "cost": 420, "needs": ["mathematik"], "desc": "Fachwerk, Balken und Ziegel: größere Häuser, Bauen +25 %.", "unlocks": "Fachwerkhaus, +25 % Bauen" },
+    "hygiene": { "name": "Hygiene", "cost": 380, "needs": ["schrift", "heilkunde"], "desc": "Sauberkeit verhindert Krankheit: −25 % Krankheiten.", "unlocks": "Badehaus, −25 % Krankheit" }
   },
   "stages": {
     "stadt": {
-      "people": 30, "research": ["schrift", "muenzgeld"], "buildings": ["markt", "schule", "kornspeicher"], "satisfaction": 55, "foodDays": 5,
-      "text": "Schrift, Geld, ein Markt und eine Schule: Aus dem Dorf ist eine Stadt geworden! Jetzt zählen Schichten, Löhne, Steuern und Bildung."
+      "people": 36, "research": ["schrift", "muenzgeld"], "buildings": ["markt", "schule", "kornspeicher"], "satisfaction": 60, "foodDays": 5,
+      "text": "Schrift, Geld, ein Markt und eine Schule: Aus dem Dorf ist eine Stadt geworden! Jetzt zählen Schichten, Löhne, Steuern und Bildung. Lehmhäuser lassen sich zu Fachwerkhäusern (mit Baukunst) und Palisaden zur Steinmauer ausbauen."
     }
   },
   "economy": {

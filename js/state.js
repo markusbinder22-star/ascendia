@@ -3,7 +3,7 @@
 
 export const SAVE_FORMAT = 'ascendia-save';
 export const SAVE_VERSION = 3;
-export const GAME_VERSION = '0.5.2';
+export const GAME_VERSION = '0.6.0';
 
 export const DAYS_PER_YEAR = 120; // 4 Jahreszeiten à 30 Tage
 export const SEASONS = ['Frühling', 'Sommer', 'Herbst', 'Winter'];
@@ -62,6 +62,7 @@ export function serialize(state, ui) {
   const w = state.world;
   const world = { w: w.w, h: w.h, seedText: w.seedText, start: w.start, layers: {} };
   for (const k of LAYERS) world.layers[k] = u8ToB64(w[k]);
+  if (w.explored) world.layers.explored = u8ToB64(w.explored);
   return {
     format: SAVE_FORMAT,
     version: SAVE_VERSION,
@@ -94,6 +95,7 @@ export function deserialize(save) {
     world[k] = b64ToU8(wd.layers[k]);
     if (world[k].length !== wd.w * wd.h) throw new Error(`Kartenebene "${k}" ist beschädigt.`);
   }
+  if (wd.layers.explored) world.explored = b64ToU8(wd.layers.explored);
   return {
     state: { seedText: s.seedText, sizeKey: s.sizeKey, stage: s.stage, time: { hour: 8, ...s.time }, world, game: s.game ?? null },
     ui: save.ui ?? {},

@@ -311,3 +311,5 @@ table.goods th:first-child, table.goods td:first-child { text-align: left; }
 @media (max-width: 1280px) and (min-width: 721px) {
   #topbar .stat.diff { display: none; }
 }
+.pcard .trait { grid-column: 1 / -1; font-size: 11px; color: #d8c48a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .trait .weak { color: var(--muted); }

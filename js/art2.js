@@ -608,6 +608,122 @@ function hedge(g, m) {
   for (const [x, y] of pts) thornClump(g, x + (rnd() - 0.5) * 0.8, y + (rnd() - 0.5) * 0.6, rnd, 1.15 + rnd() * 0.3);
 }
 for (let m = 0; m < 16; m++) DRAW_B2['dornenhecke:m' + m] = (g) => hedge(g, m);
+
+// Punkte entlang der Verbindungen eines Linien-Feldes (Mitte → Kantenmitte der Nachbarn)
+function linePts(m, n) {
+  const dirs = [[1, 16, 8], [2, -16, 8], [4, -16, -8], [8, 16, -8]].filter(([b]) => m & b);
+  const pts = [[0, 0]];
+  if (!dirs.length) { for (const [ex, ey] of [[6, 3], [-6, -3]]) pts.push([ex, ey]); }
+  for (const [, ex, ey] of dirs) for (let t = 1; t <= n; t++) pts.push([ex * t / n, ey * t / n]);
+  return pts.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+function isoBlock(g, x, y, w, h, top, left, right) {
+  poly(g, left, [[x - w, y - h], [x, y - h + w / 2], [x, y + w / 2], [x - w, y]]);
+  poly(g, right, [[x + w, y - h], [x, y - h + w / 2], [x, y + w / 2], [x + w, y]]);
+  poly(g, top, [[x - w, y - h], [x, y - h - w / 2], [x + w, y - h], [x, y - h + w / 2]]);
+}
+function palisade(g, m) {
+  const rnd = seeded(60 + m);
+  for (const [x, y] of linePts(m, 6)) { g.beginFill(0x000000, 0.14); g.drawEllipse(x + 2, y + 1, 3, 1.2); g.endFill(); }
+  for (const [x, y] of linePts(m, 6)) {
+    const h = 13 + rnd() * 3, r = 1.55;
+    const c = mixC(0x8a6038, 0x6e4a2a, rnd());
+    g.beginFill(shadeC(c, 0.75)); g.drawRect(x, y - h, r, h); g.endFill();
+    g.beginFill(c); g.drawRect(x - r, y - h, r, h); g.endFill();
+    poly(g, shadeC(c, 1.15), [[x - r, y - h], [x, y - h - 3.2], [x + r, y - h]]);
+    g.lineStyle(0.3, 0x3a2614, 0.6); g.moveTo(x - r * 0.4, y - h * 0.8); g.lineTo(x - r * 0.4, y - h * 0.5); g.lineStyle(0);
+    // Querbalken-Bindung
+    g.beginFill(0x5a3a1e); g.drawRect(x - r, y - h * 0.62, r * 2, 0.9); g.drawRect(x - r, y - h * 0.25, r * 2, 0.9); g.endFill();
+  }
+}
+function wall(g, m) {
+  const rnd = seeded(80 + m);
+  const pts = linePts(m, 5);
+  for (const [x, y] of pts) { g.beginFill(0x000000, 0.16); g.drawEllipse(x + 3, y + 1.5, 4.5, 1.8); g.endFill(); }
+  pts.forEach(([x, y], k) => {
+    const base = mixC(0xb4ad9e, 0x9c9586, rnd());
+    isoBlock(g, x, y, 3.6, 12, shadeC(base, 1.12), shadeC(base, 0.92), shadeC(base, 0.72));
+    // Fugen
+    g.lineStyle(0.35, 0x6e685c, 0.7);
+    for (const fy of [-3.5, -7, -10.5]) { g.moveTo(x - 3.6, y + fy + 0.2); g.lineTo(x, y + fy + 2); g.lineTo(x + 3.6, y + fy + 0.2); }
+    g.moveTo(x - 1.8, y - 3.5 + 1.1); g.lineTo(x - 1.8, y - 7 + 1.1); g.moveTo(x + 1.8, y - 7 + 1.1); g.lineTo(x + 1.8, y - 10.5 + 1.1);
+    g.lineStyle(0);
+    // Zinnen
+    if (k % 2 === 0) isoBlock(g, x, y - 12, 2, 3, shadeC(base, 1.18), shadeC(base, 0.95), shadeC(base, 0.75));
+    if (rnd() < 0.3) { g.beginFill(0x5a7a3a, 0.8); g.drawCircle(x - 2.5, y - 1, 0.9); g.drawCircle(x - 1.6, y - 0.4, 0.7); g.endFill(); }
+  });
+}
+for (let m = 0; m < 16; m++) { DRAW_B2['palisade:m' + m] = (g) => palisade(g, m); DRAW_B2['steinmauer:m' + m] = (g) => wall(g, m); }
+DRAW_B2.palisade = DRAW_B2['palisade:m5'];
+
+// ---------- Boote und Hafen ----------
+function planks(g, a, b, z, c = 0x9a7448) {
+  poly(g, shadeC(c, 0.7), [P(-a / 2, b / 2, z), P(a / 2, b / 2, z), P(a / 2, b / 2, z - 1.2), P(-a / 2, b / 2, z - 1.2)]);
+  poly(g, shadeC(c, 0.55), [P(a / 2, b / 2, z), P(a / 2, -b / 2, z), P(a / 2, -b / 2, z - 1.2), P(a / 2, b / 2, z - 1.2)]);
+  poly(g, c, [P(-a / 2, -b / 2, z), P(a / 2, -b / 2, z), P(a / 2, b / 2, z), P(-a / 2, b / 2, z)]);
+  for (let k = -a / 2 + 2; k < a / 2; k += 2.4) line(g, 0.35, shadeC(c, 0.65), [P(k, -b / 2, z), P(k, b / 2, z)]);
+}
+DRAW_B2.bootssteg = (g) => {
+  shadowIso(g, 26, 22, 0.15);
+  for (const [u, v] of [[-11, -9], [11, -9], [11, 9], [-11, 9], [0, 9], [0, -9]]) { const [x, y] = P(u, v); line(g, 1.5, 0x4a3420, [[x, y + 1], [x, y - 3]]); }
+  planks(g, 24, 20, 3, 0x9a7a50);
+  // Netze zum Trocknen
+  const [nx, ny] = P(-6, -4, 3);
+  line(g, 0.8, 0x5a4028, [[nx - 4, ny], [nx - 4, ny - 9]]); line(g, 0.8, 0x5a4028, [[nx + 4, ny + 2], [nx + 4, ny - 7]]);
+  g.lineStyle(0.3, 0x8a8a7a, 0.9);
+  for (let k = 0; k < 6; k++) { g.moveTo(nx - 4, ny - 8 + k * 1.3); g.lineTo(nx + 4, ny - 6 + k * 1.3); }
+  for (let k = 0; k < 5; k++) { g.moveTo(nx - 3 + k * 1.6, ny - 8.5 + k * 0.4); g.lineTo(nx - 3 + k * 1.6, ny - 1 + k * 0.4); }
+  g.lineStyle(0);
+  barrel(g, ...P(7, 5, 3), 0.8);
+  const [fx, fy] = P(4, -5, 3);
+  g.beginFill(0x8aa0a8); g.drawEllipse(fx, fy - 0.8, 2.6, 0.9); g.drawEllipse(fx + 2, fy, 2.2, 0.8); g.endFill(); // Fische
+};
+DRAW_B2.hafen = (g) => {
+  shadowIso(g, 30, 28, 0.18);
+  // Kaimauer aus Stein
+  poly(g, 0x8e877a, [P(-15, 13), P(15, 13), P(15, 13, 4), P(-15, 13, 4)]);
+  poly(g, 0x6e685c, [P(15, 13), P(15, -13), P(15, -13, 4), P(15, 13, 4)]);
+  planks(g, 30, 26, 4.2, 0x8a6a44);
+  // Lagerhaus
+  const c = new PIXI.Graphics();
+  house(c, 14, 12, 10, { wall: 0xa88a62, roof: 0x9a4a32, style: 'tile', timber: true, door: true, rh: 7, seed: 9 });
+  c.position.set(...P(-6, -5, 4));
+  g.addChild(c);
+  // Kran
+  const [kx, ky] = P(9, 6, 4);
+  line(g, 1.4, 0x4a3420, [[kx, ky], [kx, ky - 16]]); line(g, 1.1, 0x4a3420, [[kx, ky - 15], [kx + 8, ky - 13]]);
+  line(g, 0.3, 0x2a2a2a, [[kx + 7.5, ky - 13], [kx + 7.5, ky - 6]]); sack(g, kx + 7.5, ky - 4.5);
+  for (const [u, v] of [[6, -6], [8, -3], [3, 8]]) barrel(g, ...P(u, v, 4), 0.8);
+  sack(g, ...P(-1, 8, 4)); sack(g, ...P(1, 9, 4), 0xc8b890);
+};
+/** Boote (bewegliche Sprites auf dem Wasser) */
+export function boatTextures(bake) {
+  const canoe = (g, flip) => {
+    g.beginFill(0x000000, 0.18); g.drawEllipse(0, 1, 10, 2.4); g.endFill();
+    poly(g, 0x6a4a2a, [[-10, -1.5], [10, -2.5], [8, 1.2], [-8, 1.5]]);
+    poly(g, 0x8a6238, [[-10, -1.5], [10, -2.5], [9, -1.2], [-9, -0.4]]);
+    // Fischer mit Paddel
+    g.beginFill(0x8a5a3a); g.drawRoundedRect(-1.5, -9, 3, 6.5, 1.2); g.endFill();
+    g.beginFill(0xd8a878); g.drawCircle(0, -10.5, 1.7); g.endFill();
+    line(g, 0.6, 0x5a3a1e, [[2, -9], [6, 2]]);
+    g.beginFill(0xd8c8a0, 0.7); g.drawEllipse(6.5, 2.2, 1.6, 0.6); g.endFill();
+  };
+  const ship = (g) => {
+    g.beginFill(0x000000, 0.2); g.drawEllipse(0, 2, 22, 5); g.endFill();
+    poly(g, 0x5a3a22, [[-20, -4], [22, -6], [16, 3], [-15, 3.5]]);
+    poly(g, 0x7a5232, [[-20, -4], [22, -6], [20, -4], [-18, -2.5]]);
+    for (let k = -14; k < 16; k += 5) { g.beginFill(0x3a2614); g.drawCircle(k, -1, 0.7); g.endFill(); }
+    line(g, 1.4, 0x4a3420, [[1, -5], [1, -40]]);
+    line(g, 0.8, 0x4a3420, [[-9, -34], [12, -36]]); line(g, 0.8, 0x4a3420, [[-8, -12], [11, -13]]);
+    poly(g, 0xe8e0c8, [[-8.5, -33], [11.5, -35], [12, -14], [-8, -13]]);
+    poly(g, 0xd2c8ae, [[1.5, -34], [11.5, -35], [12, -14], [1.5, -13.5]]);
+    poly(g, 0xa03a2a, [[-8.4, -27], [11.6, -28.6], [11.7, -25], [-8.3, -23.6]]);
+    poly(g, 0xa03a2a, [[1, -40], [7, -39], [1, -37]]);
+    line(g, 0.35, 0x6a5a40, [[1, -40], [-19, -4]]); line(g, 0.35, 0x6a5a40, [[1, -40], [21, -6]]);
+  };
+  return { boot: bake((g) => canoe(g)), schiff: bake(ship) };
+}
+DRAW_B2.steinmauer = DRAW_B2['steinmauer:m5'];
 DRAW_B2.dornenhecke = DRAW_B2['dornenhecke:m5'];
 
 DRAW_B2.feld = DRAW_B2['feld:s3'];

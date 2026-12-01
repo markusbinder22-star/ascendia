@@ -133,6 +133,8 @@ function onWorkerMessage(e) {
       app.meta = m.meta;
       app.renderer.setEntities(m.ents);
       if (m.tiles) app.renderer.applyTileChanges(m.tiles);
+      if (m.fog) { app.renderer.applyFog(m.fog); app.miniDirty = true; }
+      if (app.miniDirty && performance.now() - (app.miniAt ?? 0) > 1500) { app.miniDirty = false; app.miniAt = performance.now(); app.mini = drawMinimap($('minimap'), app.world, app.biomes); }
       if (m.buildings) { app.buildings = m.buildings; app.renderer.setBuildings(m.buildings); app.renderer._placeGhost(); }
       if (m.info) applyInfo(m.info);
       for (const ev of m.events) onGameEvent(ev);
@@ -423,6 +425,7 @@ function showTile(t) {
   }
   const w = app.world;
   const i = t.y * w.w + t.x;
+  if (w.explored && !w.explored[i]) { el.innerHTML = '<h3>Unerforschtes Land</h3><p class="sub2">Hier war noch niemand. Stelle jemanden auf die Arbeit <b>Erkunden</b>, oder schick ab der Stadt ein Schiff vom Hafen los.</p>'; return; }
   const b = app.biomes[w.biome[i]];
   const lvl = w.height[i];
   const feat = w.feature[i] ? app.features[w.feature[i]] : null;
@@ -450,8 +453,21 @@ function showTile(t) {
     if (bld.type === 'versammlungsplatz' && bld.done) {
       fest = `<button data-fest="1"${app.info.festReady && !app.info.fest ? '' : ' disabled'}>${app.info.fest ? '🎉 Fest läuft' : '🎉 Fest feiern'} <span class="hint">(${(app.data.village?.festCostFoodPerPerson ?? 2) * app.info.members} Nahrung${app.info.stock.bier ? ', Bier' : ''})</span></button>`;
     }
+    if (bld.type === 'hafen' && bld.done) {
+      fest = app.info.exp ? `<span class="hint">⛵ Schiff unterwegs Richtung ${esc(app.info.exp.dir)}, zurück in ca. ${Math.ceil(app.info.exp.h / 24)} Tagen</span>`
+        : `<button data-exp="1">⛵ Erkundungsfahrt <span class="hint">(25 Nahrung, 2 Werkzeug)</span></button>`;
+    }
+    let up = '';
+    if (bld.done && def.upgrade && app.data.buildings[def.upgrade]) {
+      const to = app.data.buildings[def.upgrade];
+      const lock = lockReason(gameLike(), def.upgrade);
+      const cost = Object.entries(to.cost).map(([r, v]) => `${v} ${resIcon(r)}`).join(' ');
+      const n = def.line ? app.buildings.filter((x) => x.type === bld.type && x.done).length : 0;
+      up = lock ? `<div class="grow">⬆ Ausbau zu ${esc(to.name)}: 🔒 ${esc(lock)}</div>`
+        : `<div class="actions"><button data-up="${bld.id}">⬆ Zu ${esc(to.name)} ausbauen <span class="hint">(${cost}${def.line ? ' pro Feld' : ''})</span></button>${n > 1 ? `<button data-upall="${bld.id}">Alle ${n} Felder ausbauen</button>` : ''}</div>`;
+    }
     bhtml = `<h3>${esc(def.name)}${state}</h3><p class="sub2">${esc(def.desc)}</p>${extra}<dl>${prog}</dl>
-      ${fest ? `<div class="actions">${fest}</div>` : ''}
+      ${fest ? `<div class="actions">${fest}</div>` : ''}${up}
       ${bld.type !== 'lagerplatz' ? `<div class="actions"><button data-cancel="${bld.id}" class="danger">${bld.done ? 'Abreißen (halbes Material zurück)' : 'Baustelle aufgeben'}</button></div>` : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
   }
   el.innerHTML = `${bhtml}
@@ -464,6 +480,9 @@ function showTile(t) {
     <div class="actions" id="tile-actions"></div>`;
   el.querySelector('[data-cancel]')?.addEventListener('click', (e) => sendCmd({ type: 'cancelBuild', id: +e.currentTarget.dataset.cancel }));
   el.querySelector('[data-fest]')?.addEventListener('click', () => { sendCmd({ type: 'fest' }); setTimeout(() => showTile(t), 300); });
+  el.querySelector('[data-exp]')?.addEventListener('click', () => { sendCmd({ type: 'expedition' }); setTimeout(() => showTile(t), 400); });
+  el.querySelector('[data-up]')?.addEventListener('click', (e) => { sendCmd({ type: 'upgrade', id: +e.currentTarget.dataset.up, pid: selPerson()?.id }); setTimeout(() => showTile(t), 400); });
+  el.querySelector('[data-upall]')?.addEventListener('click', (e) => { sendCmd({ type: 'upgrade', id: +e.currentTarget.dataset.upall, all: true, pid: selPerson()?.id }); setTimeout(() => showTile(t), 400); });
   if (app.selTile && app.selTile.x === t.x && app.selTile.y === t.y) loadTileActions(t);
 }
 
@@ -549,7 +568,7 @@ function selectPerson(id, center) {
 function sendCmd(cmd) {
   app.worker.postMessage({ type: 'cmd', cmd });
   // Wer einen Auftrag gibt, will das Ergebnis sehen: pausiertes Spiel läuft weiter
-  if (app.speed === 0 && ['order', 'goto', 'build', 'setJob'].includes(cmd.type) && $('stagebox').hidden) {
+  if (app.speed === 0 && ['order', 'goto', 'build', 'setJob', 'upgrade', 'expedition'].includes(cmd.type) && $('stagebox').hidden) {
     setSpeed(app.lastSpeed || 1);
     toast('Spiel läuft weiter');
   }
@@ -624,6 +643,14 @@ function needBar(label, v) {
 
 let peopleKey = '';
 function gameLike() { return { stage: app.meta?.stage ?? 'einzelperson', game: { techs: app.info?.techs ?? {} } }; }
+function traitLine(p, short) {
+  const t = p.tr;
+  if (!t || (!t.strong.length && !t.weak.length)) return '';
+  const title = [...t.strong.map((x) => `Stärke ${x.name}: ${x.txt}, bringt dabei mehr Ertrag`), ...t.weak.map((x) => `Liegt nicht: ${x.name} – macht es ungern und faulenzt öfter`)].join('\n');
+  const st = t.strong.map((x) => x.name).join(', ');
+  const wk = t.weak.map((x) => x.name).join(', ');
+  return `<div class="trait" title="${esc(title)}">${st ? `💪 ${esc(st)}` : ''}${!short && wk ? `${st ? ' · ' : ''}<span class="weak">👎 ${esc(wk)}</span>` : ''}</div>`;
+}
 function renderPeople(force) {
   const i = app.info;
   if (!i) return;
@@ -643,6 +670,7 @@ function renderPeople(force) {
         <div class="nm">${esc(p.name)}${p.player ? '<span class="you">DU</span>' : ''}<span data-f="tags"></span>${!member ? `<span class="hint">${p.status === 'wanderer' ? 'Wanderer' : 'zieht weiter'}</span>` : ''}</div>
         <div class="mood" data-f="mood"></div>
         <div class="act" data-f="act"></div>
+        ${traitLine(p, compact && p.id !== app.selPid)}
         <div class="needs" data-f="needs"></div>
         ${member && !p.child ? `<select data-job="${p.id}" title="${esc(jobsAll[p.job]?.desc ?? '')}">${opts}</select>` : ''}
       </div>`;
@@ -917,6 +945,7 @@ function onGameEvent(ev) {
     case 'wanderer': case 'hunt': logEvent(ev.text, ev.k === 'hunt' ? 'good' : 'info'); if (ev.k === 'wanderer') toast(ev.text); break;
     case 'birth': case 'healed': case 'harvest': case 'fest': logEvent(ev.text, 'good'); if (ev.k !== 'harvest' && ev.k !== 'healed') toast(ev.text); break;
     case 'sick': logEvent(ev.text, 'bad'); break;
+    case 'expedition': logEvent(ev.text, 'good'); showTip(ev.text); break;
     case 'danger': logEvent(ev.text, 'bad'); showTip(ev.text); break;
     case 'attack': logEvent(ev.text, 'bad'); toast(ev.text, true); break;
     case 'repelled': logEvent(ev.text, 'good'); toast(ev.text); break;

@@ -105,6 +105,7 @@
       },
       "work": 5,
       "beds": 2,
+      "upgrade": "huette",
       "shelter": 0.5
     },
     "huette": {
@@ -118,6 +119,7 @@
       },
       "work": 14,
       "beds": 3,
+      "upgrade": "lehmhaus",
       "shelter": 0.85
     },
     "vorratsgrube": {
@@ -165,7 +167,9 @@
       },
       "work": 1,
       "safety": 5,
-      "line": true
+      "line": true,
+      "upgrade": "palisade",
+      "guard": 0.25
     }
   },
   "animals": {

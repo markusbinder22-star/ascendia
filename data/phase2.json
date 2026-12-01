@@ -17,6 +17,7 @@
     "medizin": { "name": "Heiltrank", "icon": "🍵", "hint": "Vom Heiler: Kranke werden schneller gesund" }
   },
   "jobs": {
+    "erkunden": { "name": "Erkunden", "desc": "Zieht los ins Unbekannte und lüftet den Nebel: neues Land, Wild, Rohstoffe und später Nachbarvölker.", "stage": "sippe" },
     "feld": { "name": "Feldarbeit", "desc": "Sät, pflegt und erntet Felder und Gärten.", "req": "ackerbau" },
     "handwerk": { "name": "Handwerk", "desc": "Arbeitet in Werkstätten (Mühle, Bäckerei, Töpferei …), wo gerade etwas gebraucht wird.", "stage": "stamm" },
     "kraeuter": { "name": "Kräuter suchen", "desc": "Sammelt Heilkräuter in Wald und Wiese.", "stage": "stamm" },
@@ -120,10 +121,20 @@
       "desc": "Sauberes Wasser mitten im Dorf: niemand muss mehr zum Fluss, deutlich weniger Krankheiten.",
       "cost": { "stein": 20, "holz": 6 }, "work": 10, "well": true, "max": 3
     },
+    "bootssteg": {
+      "name": "Bootssteg", "cat": "nahrung", "stage": "stamm",
+      "desc": "Holzsteg mit Einbäumen. Fischer fahren hinaus: Fischen bringt in der Umgebung 60 % mehr. Muss direkt am Wasser stehen.",
+      "cost": { "holz": 16, "fasern": 8 }, "work": 8, "shore": 1, "max": 3
+    },
+    "palisade": {
+      "name": "Palisade", "cat": "versorgung", "stage": "dorf", "req": "werkzeug",
+      "desc": "Angespitzte Stämme, dicht an dicht. Viel stärker als eine Dornenhecke. Feld für Feld ziehen; über eine bestehende Hecke gezogen wird sie ausgebaut.",
+      "cost": { "holz": 3, "bretter": 1 }, "work": 2, "safety": 8, "line": true, "upgrade": "steinmauer", "guard": 0.45
+    },
     "lehmhaus": {
       "name": "Lehmhaus", "cat": "wohnen", "req": "toepferei",
       "desc": "Haus aus Lehmziegeln mit Strohdach und Herd. Schlafplatz für 5, sehr warm. Braucht im Winter etwas Brennholz.",
-      "cost": { "holz": 14, "lehm": 18, "stein": 6 }, "work": 16, "beds": 5, "shelter": 0.92
+      "cost": { "holz": 14, "lehm": 18, "stein": 6 }, "work": 16, "beds": 5, "shelter": 0.92, "upgrade": "fachwerkhaus"
     }
   },
   "techs": {
@@ -139,7 +150,7 @@
     "dorf": {
       "_info": "Aufstieg Stamm → Dorf",
       "people": 12, "techs": ["ackerbau"], "buildings": ["versammlungsplatz"], "harvests": 1, "satisfaction": 50,
-      "text": "Ihr seid sesshaft geworden: Felder, ein Versammlungsplatz und genug Menschen. Aus dem Stamm ist ein Dorf geworden! Jetzt kommen Handwerker, wenn es Werkstätten und Rohstoffe gibt."
+      "text": "Ihr seid sesshaft geworden: Felder, ein Versammlungsplatz und genug Menschen. Aus dem Stamm ist ein Dorf geworden! Jetzt kommen Handwerker, wenn es Werkstätten und Rohstoffe gibt. Hütten könnt ihr jetzt zu Lehmhäusern und die Dornenhecke zur Palisade ausbauen: Gebäude anklicken → Ausbauen."
     }
   },
   "village": {

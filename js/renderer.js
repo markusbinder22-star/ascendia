@@ -9,7 +9,7 @@
 import { hash2 } from './rng.js';
 import { F, B, FLAG_RIVER } from './worldgen.js';
 import * as ART from './art.js';
-import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE } from './art2.js';
+import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE, boatTextures } from './art2.js';
 
 export const TW = 64;        // Kachelbreite
 export const TH = 32;        // Kachelhöhe
@@ -57,6 +57,8 @@ precision highp float;
 attribute vec2 aVertexPosition;
 attribute vec2 aWorld;
 attribute float aLight;
+attribute float aFog;
+varying float vFog;
 uniform mat3 projectionMatrix;
 uniform mat3 translationMatrix;
 varying vec2 vW;
@@ -64,6 +66,7 @@ varying float vLight;
 void main() {
   vW = aWorld;
   vLight = aLight;
+  vFog = aFog;
   gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0);
 }`;
 
@@ -78,6 +81,7 @@ precision mediump float;
 #endif
 varying vec2 vW;
 varying float vLight;
+varying float vFog;
 uniform sampler2D uTiles;
 uniform vec2 uSize;
 uniform float uTime;
@@ -96,6 +100,14 @@ vec4 tileAt(vec2 t) {
 }
 float kindOf(vec4 c) { return floor(c.a * 255.0 / 32.0 + 0.5); }
 
+// Unerforschtes Land: dunkler, leicht wabernder Nebel (vFog 1 = erforscht, 0 = unbekannt)
+vec3 fogMix(vec3 c) {
+  float f = 1.0 - vFog;
+  if (f <= 0.001) return c;
+  float n = noise(vW * 0.45 + vec2(uTime * 0.015, uTime * 0.01)) * 0.6 + noise(vW * 1.7) * 0.4;
+  vec3 fc = vec3(0.13, 0.16, 0.21) * (0.8 + 0.45 * n);
+  return mix(c, fc, smoothstep(0.0, 1.0, f) * 0.93);
+}
 void main() {
   vec2 w = vW;
   // ausgefranste Grenzen
@@ -111,7 +123,7 @@ void main() {
     cl = mix(cl, cl * vec3(1.25, 1.0, 0.55) + vec3(0.06, 0.03, 0.0), uAutumn * 0.55);
     cl = mix(cl, vec3(0.9, 0.93, 0.97), uSnow * smoothstep(0.25, 0.6, noise(w * 0.8) * 0.5 + uSnow * 0.6));
   }
-  gl_FragColor = vec4(cl * dl * vLight, 1.0);
+  gl_FragColor = vec4(fogMix(cl * dl * vLight), 1.0);
   return;
 #endif
   vec4 tile = tileAt(floor(w + warp + 0.5));
@@ -142,7 +154,7 @@ void main() {
     col = mix(col, vec3(0.86, 0.93, 0.95), foam * 0.6);
     float spark = step(0.975, noise(w * 16.0 + vec2(uTime * 0.7, uTime * 0.45)));
     col += spark * 0.14;
-    gl_FragColor = vec4(col * d * mix(1.0, vLight, 0.4), 1.0);
+    gl_FragColor = vec4(fogMix(col * d * mix(1.0, vLight, 0.4)), 1.0);
     return;
   }
 
@@ -191,7 +203,7 @@ void main() {
     snowC = mix(snowC, snowC * vec3(0.8, 0.87, 1.0), clamp((1.05 - vLight) * 1.5, 0.0, 0.5));
     col = mix(col, snowC / max(d, 0.6), sn * 0.92);
   }
-  gl_FragColor = vec4(col * d * vLight, 1.0);
+  gl_FragColor = vec4(fogMix(col * d * vLight), 1.0);
 }`;
 
 // Licht von links oben (Welt: -x, etwas -y, schräg von oben)
@@ -367,6 +379,7 @@ export class IsoRenderer {
     for (const f of this.fires) f.glow.destroy();
     this.fires = [];
     this.smokers = [];
+    this.boats = [];
     this.fx.removeChildren();
     this.chunkW = cw;
     this.chunkGrid = new Array(cw * ch);
@@ -374,7 +387,7 @@ export class IsoRenderer {
       const node = new PIXI.Container();
       node.visible = false;
       this.terrain.addChild(node);
-      const c = { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null, live: 0, fires: [], smokers: [] };
+      const c = { cx, cy, node, built: false, bounds: this._chunkBounds(cx, cy), small: null, live: 0, fires: [], smokers: [], boats: [] };
       this.chunkGrid[cy * cw + cx] = c;
       return c;
     });
@@ -411,12 +424,14 @@ export class IsoRenderer {
       for (const e of this.ents.values()) if (e.chunk === c) c.big.removeChild(e.view);
       for (const f of c.fires) { const i = this.fires.indexOf(f); if (i >= 0) this.fires.splice(i, 1); f.glow.destroy(); for (const sm of f.smoke) sm.destroy(); }
       for (const f of c.smokers) { const i = this.smokers.indexOf(f); if (i >= 0) this.smokers.splice(i, 1); for (const sm of f.smoke) sm.destroy(); }
+      for (const bt of c.boats ?? []) { const i = this.boats.indexOf(bt); if (i >= 0) this.boats.splice(i, 1); }
       c.big.cacheAsBitmap = false;
       c.big.destroy({ children: true });
       c.small.destroy({ children: true });
     }
     c.fires = [];
     c.smokers = [];
+    c.boats = [];
     const { big, small } = this._buildChunkFeatures(c.cx, c.cy, c);
     c.node.addChild(big, small);
     c.small = small;
@@ -455,7 +470,7 @@ export class IsoRenderer {
       if (c.small) c.small.visible = showSmall;
       // Zwischenspeichern nur für sichtbare Blöcke; beim Hineinzoomen wieder echte Sprites
       // max. 10 Umschaltungen pro Bild, damit beim Zoomen kein Hänger entsteht
-      const want = cache && !c.live && !c.fires.length;
+      const want = cache && !c.live && !c.fires.length && !c.boats?.length;
       if (c.big && vis && c.big.cacheAsBitmap !== want) {
         if (switches < 10 || !want) { c.big.cacheAsBitmap = want; switches++; } else pending = true;
       }
@@ -545,12 +560,17 @@ export class IsoRenderer {
     const pos = new Float32Array(nTiles * 5 * 2);
     const wld = new Float32Array(nTiles * 5 * 2);
     const lig = new Float32Array(nTiles * 5);
+    const fog = new Float32Array(nTiles * 5);
     const idx = new Uint16Array(nTiles * 12);
+    const ex = w.explored;
+    const seen = (x, y) => (!ex || x < 0 || y < 0 || x >= w.w || y >= w.h) ? 1 : ex[y * w.w + x] ? 1 : 0;
+    const corner = (x, y) => (seen(x - 1, y - 1) + seen(x, y - 1) + seen(x - 1, y) + seen(x, y)) / 4;
     let v = 0, t = 0;
-    const put = (p, wx, wy, l) => {
+    const put = (p, wx, wy, l, f) => {
       pos[v * 2] = p.x; pos[v * 2 + 1] = p.y;
       wld[v * 2] = wx; wld[v * 2 + 1] = wy;
       lig[v] = l;
+      fog[v] = f;
       return v++;
     };
     for (let s = x0 + y0; s <= x1 - 1 + y1 - 1; s++) {
@@ -558,11 +578,11 @@ export class IsoRenderer {
         const y = s - x;
         if (y < y0 || y >= y1) continue;
         const i = y * w.w + x;
-        const vT = put(this.cornerToScreen(x, y), x - 0.5, y - 0.5, this.cornerLight[y * CW + x]);
-        const vR = put(this.cornerToScreen(x + 1, y), x + 0.5, y - 0.5, this.cornerLight[y * CW + x + 1]);
-        const vB = put(this.cornerToScreen(x + 1, y + 1), x + 0.5, y + 0.5, this.cornerLight[(y + 1) * CW + x + 1]);
-        const vL = put(this.cornerToScreen(x, y + 1), x - 0.5, y + 0.5, this.cornerLight[(y + 1) * CW + x]);
-        const vC = put(this.tileToScreen(x, y, this.centerH[i]), x, y, this.centerLight[i]);
+        const vT = put(this.cornerToScreen(x, y), x - 0.5, y - 0.5, this.cornerLight[y * CW + x], corner(x, y));
+        const vR = put(this.cornerToScreen(x + 1, y), x + 0.5, y - 0.5, this.cornerLight[y * CW + x + 1], corner(x + 1, y));
+        const vB = put(this.cornerToScreen(x + 1, y + 1), x + 0.5, y + 0.5, this.cornerLight[(y + 1) * CW + x + 1], corner(x + 1, y + 1));
+        const vL = put(this.cornerToScreen(x, y + 1), x - 0.5, y + 0.5, this.cornerLight[(y + 1) * CW + x], corner(x, y + 1));
+        const vC = put(this.tileToScreen(x, y, this.centerH[i]), x, y, this.centerLight[i], seen(x, y));
         idx.set([vT, vR, vC, vL, vT, vC, vR, vB, vC, vB, vL, vC], t);
         t += 12;
       }
@@ -571,8 +591,11 @@ export class IsoRenderer {
       .addAttribute('aVertexPosition', pos, 2)
       .addAttribute('aWorld', wld, 2)
       .addAttribute('aLight', lig, 1)
+      .addAttribute('aFog', fog, 1)
       .addIndex(idx);
-    return new PIXI.Mesh(geom, this.shader);
+    const mesh = new PIXI.Mesh(geom, this.shader);
+    mesh.isTerrain = true;
+    return mesh;
   }
 
   /** Meer rund um die Karte (nur außerhalb, damit nichts doppelt gezeichnet wird). */
@@ -598,6 +621,7 @@ export class IsoRenderer {
       .addAttribute('aVertexPosition', new Float32Array(pos), 2)
       .addAttribute('aWorld', new Float32Array(wld), 2)
       .addAttribute('aLight', new Float32Array(pos.length / 2).fill(1), 1)
+      .addAttribute('aFog', new Float32Array(pos.length / 2).fill(1), 1)
       .addIndex(new Uint16Array(idx));
     return new PIXI.Mesh(geom, this.shader);
   }
@@ -617,6 +641,7 @@ export class IsoRenderer {
       for (let v = 0; v < variants[f]; v++) this.featTex[f].push(ART.bake(R, (g) => fn(g, v)));
     }
     this.figTex = ART.figureTextures(R);
+    this.boatTex = boatTextures((fn) => ART.bake(R, fn));
     this.carryTex = ART.carryTextures(R);
     this.animalTex = ART.animalTextures(R);
     this.buildTex = ART.buildingTextures(R);
@@ -656,7 +681,7 @@ export class IsoRenderer {
         if (y < y0 || y >= y1) continue;
         const i = y * w.w + x;
         const f = w.feature[i];
-        if (!f || occupied.has(i)) continue;
+        if (!f || occupied.has(i) || (w.explored && !w.explored[i])) continue;
         const c = this.tileToScreen(x, y, this.centerH[i]);
         const r1 = hash2(x, y, 11), r2 = hash2(x, y, 23), r3 = hash2(x, y, 31);
         const isTree = f === F.TREE || f === F.PINE || f === F.JUNGLE;
@@ -683,6 +708,7 @@ export class IsoRenderer {
     // Gebäude dieses Blocks
     for (const b of this.bmap.values()) {
       if (Math.floor(b.x / CHUNK) !== cx || Math.floor(b.y / CHUNK) !== cy) continue;
+      if (w.explored && !w.explored[b.y * w.w + b.x]) continue;
       const i = b.y * w.w + b.x;
       const c = this.tileToScreen(b.x, b.y, this.centerH[i]);
       const flat = FLAT.has(b.type);
@@ -705,6 +731,7 @@ export class IsoRenderer {
         continue;
       }
       add((b.v && this.buildTex[b.type + ':' + b.v]) || this.buildTex[b.type]);
+      if ((b.type === 'bootssteg' || b.type === 'hafen') && chunk) this._addBoat(b, chunk, big);
       if (CHIMNEY[b.type] && chunk) {
         const sm = { b, x: c.x + CHIMNEY[b.type][0], y: c.y + CHIMNEY[b.type][1], smoke: [], chunk, home: HOME_SMOKE.has(b.type) };
         chunk.smokers.push(sm);
@@ -905,6 +932,8 @@ export class IsoRenderer {
         if (e.sprite.texture !== ft.tex) { e.sprite.texture = ft.tex; e.sprite.anchor.set(ft.ax, ft.ay); }
         e.sprite.scale.x = d.d < 0 ? -1 : 1;
       }
+      const ex = this.world.explored;
+      if (ex) { const ti = Math.max(0, Math.min(this.world.h - 1, Math.round(d.y))) * this.world.w + Math.max(0, Math.min(this.world.w - 1, Math.round(d.x))); if (!ex[ti]) e.view.visible = false; else if (d.k !== 'p') e.view.visible = true; }
     }
     // Namensschild der ausgewählten Person
     const sel = this.selectedEnt != null ? this.ents.get(this.selectedEnt) : null;
@@ -958,6 +987,29 @@ export class IsoRenderer {
   }
 
   /** Geänderte Karten-Objekte (gefällte Bäume, nachgewachsene) */
+  /** Neu erkundete Felder: betroffene Blöcke neu aufbauen (Boden + Bewuchs) */
+  applyFog(list) {
+    const w = this.world;
+    if (!w?.explored || !list?.length) return;
+    const dirty = new Set();
+    for (const i of list) {
+      w.explored[i] = 1;
+      const x = i % w.w, y = (i / w.w) | 0;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1], [-1, -1]]) {
+        const cx = Math.floor((x + dx) / CHUNK), cy = Math.floor((y + dy) / CHUNK);
+        if (cx >= 0 && cy >= 0 && cx < this.chunkW) dirty.add(this.chunkGrid[cy * this.chunkW + cx]);
+      }
+    }
+    for (const c of dirty) {
+      if (!c?.built) continue;
+      const old = c.node.children.find((m) => m.isTerrain);
+      const mesh = this._buildChunkMesh(c.cx, c.cy);
+      if (old) { const at = c.node.getChildIndex(old); c.node.removeChild(old); old.geometry.destroy(); old.destroy(); c.node.addChildAt(mesh, at); } else c.node.addChildAt(mesh, 0);
+      this._fillChunk(c);
+    }
+    this.onFog?.();
+  }
+
   applyTileChanges(changes) {
     const w = this.world;
     const dirty = new Set();
@@ -967,6 +1019,60 @@ export class IsoRenderer {
       dirty.add(this.chunkGrid[Math.floor(y / CHUNK) * this.chunkW + Math.floor(x / CHUNK)]);
     }
     for (const c of dirty) if (c?.built) this._fillChunk(c);
+  }
+
+  // ---------- Boote ----------
+  _isWater(x, y) { const w = this.world; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return false; return w.biome[y * w.w + x] <= B.RIVER; }
+  _addBoat(b, chunk, big) {
+    let home = null;
+    for (let r = 1; r <= 2 && !home; r++) for (let dy = -r; dy <= r && !home; dy++) for (let dx = -r; dx <= r && !home; dx++) if (this._isWater(b.x + dx, b.y + dy)) home = { x: b.x + dx, y: b.y + dy };
+    if (!home) return;
+    const ship = b.type === 'hafen';
+    const t = ship ? this.boatTex.schiff : this.boatTex.boot;
+    const sp = new PIXI.Sprite(t.tex);
+    sp.anchor.set(t.ax, t.ay);
+    big.addChild(sp);
+    const bt = { b, sp, ship, home, x: home.x, y: home.y, tx: home.x, ty: home.y, ph: Math.random() * 6, wait: 0 };
+    chunk.boats.push(bt);
+    this.boats.push(bt);
+    this._placeBoat(bt);
+  }
+  _placeBoat(bt) {
+    const p = this.tileToScreen(bt.x, bt.y, 0);
+    bt.sp.position.set(p.x, p.y + Math.sin(performance.now() / 600 + bt.ph) * 0.8);
+    bt.sp.zIndex = p.y + 3;
+  }
+  _animateBoats(dt) {
+    for (const bt of this.boats) {
+      if (!bt.sp.parent || !bt.sp.parent.visible) continue;
+      const out = !!bt.b.a;
+      if (bt.ship) { // Segelschiff: auf Fahrt nicht im Hafen
+        bt.sp.visible = !out;
+        this._placeBoat(bt);
+        continue;
+      }
+      if (out) {
+        if (Math.hypot(bt.tx - bt.x, bt.ty - bt.y) < 0.1) {
+          bt.wait -= dt;
+          if (bt.wait <= 0) {
+            for (let k = 0; k < 8; k++) {
+              const nx = bt.home.x + Math.round((Math.random() - 0.5) * 12), ny = bt.home.y + Math.round((Math.random() - 0.5) * 12);
+              if (this._isWater(nx, ny)) { bt.tx = nx; bt.ty = ny; break; }
+            }
+            bt.wait = 2 + Math.random() * 5;
+          }
+        }
+      } else { bt.tx = bt.home.x; bt.ty = bt.home.y; }
+      const dx = bt.tx - bt.x, dy = bt.ty - bt.y, d = Math.hypot(dx, dy);
+      if (d > 0.01) {
+        const st = Math.min(d, dt * 0.9);
+        const nx = bt.x + (dx / d) * st, ny = bt.y + (dy / d) * st;
+        if (this._isWater(Math.round(nx), Math.round(ny))) { bt.x = nx; bt.y = ny; } else { bt.tx = bt.x; bt.ty = bt.y; bt.wait = 0; }
+        const sx = dx - dy;
+        if (Math.abs(sx) > 0.02) bt.sp.scale.x = sx > 0 ? 1 : -1;
+      }
+      this._placeBoat(bt);
+    }
   }
 
   // ---------- Bau-Vorschau ----------
@@ -1111,6 +1217,7 @@ export class IsoRenderer {
         if (s.life > 3.2 || !burning && s.alpha <= 0.01) { s.destroy(); f.smoke.splice(i, 1); }
       }
     }
+    if (this.boats?.length) this._animateBoats(dt);
     // Schornsteinrauch: Werkstätten bei der Arbeit, Wohnhäuser in der kalten Jahreszeit und abends
     const coldSeason = this.env.doy >= 64 || this.env.doy < 6;
     const homeTime = coldSeason || this.env.hour < 8 || this.env.hour > 18;
@@ -1371,6 +1478,7 @@ export function drawMinimap(canvas, world, biomes) {
       const lvl = world.height[i];
       if (lvl > 0) c = shade(c, 0.9 + (lvl / 255) * 0.3);
       if (world.feature[i] && world.biome[i] > B.RIVER) c = mix(c, 0x1f3d1f, 0.18);
+      if (world.explored && !world.explored[i]) c = mix(0x1a2029, c, 0.12);
       const px = x - y + H - 1, py = (x + y) >> 1;
       put(px, py, c); put(px + 1, py, c);
     }
