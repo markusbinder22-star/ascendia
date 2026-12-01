@@ -18,6 +18,7 @@
     <div class="stat"><span class="lbl">Jahr</span><span id="ui-year">1</span></div>
     <div class="stat"><span class="lbl">Jahreszeit</span><span id="ui-season">Frühling</span></div>
     <div class="stat" id="ui-clock-wrap"><span class="lbl">Zeit</span><span id="ui-clock">08:00</span></div>
+    <label class="stat diff" title="Schwierigkeit: jederzeit änderbar"><span class="lbl">Schwierigkeit</span><select id="ui-diff"><option value="leicht">Leicht</option><option value="normal">Normal</option><option value="schwer">Schwer</option></select></label>
     <div class="stat" title="Wetter und Temperatur bei deiner Figur"><span class="lbl">Wetter</span><span id="ui-weather">☀️</span></div>
     <button id="btn-attract" class="attract" title="Attraktivität deines Lagers: Ab einem Schwellenwert kommen Wanderer.">
       <span class="lbl">Attraktivität</span><span class="attract-row"><span id="ui-attract">0</span><span class="mini-bar"><i id="ui-attract-bar"></i><b id="ui-attract-min"></b></span></span>
@@ -104,6 +105,13 @@
             <option value="klein">Klein (96 × 96)</option>
             <option value="mittel" selected>Mittel (128 × 128)</option>
             <option value="gross">Groß (192 × 192)</option>
+          </select>
+        </label>
+        <label>Schwierigkeit <span class="hint">auch später oben in der Leiste änderbar</span>
+          <select id="in-diff">
+            <option value="leicht">Leicht: mehr Startvorrat, langsamerer Hunger</option>
+            <option value="normal" selected>Normal</option>
+            <option value="schwer">Schwer: wenig Vorrat, raue Natur</option>
           </select>
         </label>
         <button id="btn-new" class="primary">Welt erschaffen</button>

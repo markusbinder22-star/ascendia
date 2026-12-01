@@ -1,65 +1,231 @@
 {
   "_info": "Spieldaten der Stufe Einzelperson/Sippe. Kosten, Werte und Texte kannst du hier ändern, ohne Code anzufassen. Zeit in Spielstunden.",
   "resources": {
-    "nahrung": { "name": "Nahrung", "icon": "🍖", "hint": "Beeren, Nüsse, Fleisch, Fisch" },
-    "wasser":  { "name": "Wasser",  "icon": "💧", "hint": "Frisches Wasser aus Fluss oder See" },
-    "holz":    { "name": "Holz",    "icon": "🪵", "hint": "Zum Bauen und für das Feuer" },
-    "stein":   { "name": "Stein",   "icon": "🪨", "hint": "Für Feuerstelle, Hütte, Vorratsgrube" },
-    "fasern":  { "name": "Fasern",  "icon": "🌾", "hint": "Gras, Schilf, Bast: Seile und Dächer" },
-    "felle":   { "name": "Felle",   "icon": "🦌", "hint": "Von der Jagd: Kleidung und Hüttenwände" }
+    "nahrung": {
+      "name": "Nahrung",
+      "icon": "🍖",
+      "hint": "Beeren, Nüsse, Fleisch, Fisch"
+    },
+    "wasser": {
+      "name": "Wasser",
+      "icon": "💧",
+      "hint": "Frisches Wasser aus Fluss oder See"
+    },
+    "holz": {
+      "name": "Holz",
+      "icon": "🪵",
+      "hint": "Zum Bauen und für das Feuer"
+    },
+    "stein": {
+      "name": "Stein",
+      "icon": "🪨",
+      "hint": "Für Feuerstelle, Hütte, Vorratsgrube"
+    },
+    "fasern": {
+      "name": "Fasern",
+      "icon": "🌾",
+      "hint": "Gras, Schilf, Bast: Seile und Dächer"
+    },
+    "felle": {
+      "name": "Felle",
+      "icon": "🦌",
+      "hint": "Von der Jagd: Kleidung und Hüttenwände"
+    }
   },
   "jobs": {
-    "frei":    { "name": "Nur auf Befehl", "desc": "Versorgt sich selbst, arbeitet nur, wenn du es anordnest." },
-    "auto":    { "name": "Selbstständig",  "desc": "Macht, was im Lager gerade am meisten fehlt." },
-    "sammeln": { "name": "Sammeln",        "desc": "Beeren, Nüsse, Kräuter. Im Winter wenig." },
-    "jagen":   { "name": "Jagen",          "desc": "Fleisch und Felle. Braucht Geschick." },
-    "fischen": { "name": "Fischen",        "desc": "Nahrung am Wasser, auch im Winter." },
-    "holz":    { "name": "Holz fällen",    "desc": "Bäume fällen. Gefällte Bäume wachsen nach einem Jahr nach." },
-    "stein":   { "name": "Steine sammeln", "desc": "An Felsen, Hügeln und Bergen." },
-    "fasern":  { "name": "Fasern sammeln", "desc": "Gras, Schilf und Bast." },
-    "wasser":  { "name": "Wasser holen",   "desc": "Füllt den Wasservorrat am Lager." },
-    "bauen":   { "name": "Bauen",          "desc": "Arbeitet an Baustellen." }
+    "frei": {
+      "name": "Nur auf Befehl",
+      "desc": "Versorgt sich selbst, arbeitet nur, wenn du es anordnest."
+    },
+    "auto": {
+      "name": "Selbstständig",
+      "desc": "Macht, was im Lager gerade am meisten fehlt."
+    },
+    "sammeln": {
+      "name": "Sammeln",
+      "desc": "Beeren, Nüsse, Kräuter. Im Winter wenig."
+    },
+    "jagen": {
+      "name": "Jagen",
+      "desc": "Fleisch und Felle. Braucht Geschick."
+    },
+    "fischen": {
+      "name": "Fischen",
+      "desc": "Nahrung am Wasser, auch im Winter."
+    },
+    "holz": {
+      "name": "Holz fällen",
+      "desc": "Bäume fällen. Gefällte Bäume wachsen nach einem Jahr nach."
+    },
+    "stein": {
+      "name": "Steine sammeln",
+      "desc": "An Felsen, Hügeln und Bergen."
+    },
+    "fasern": {
+      "name": "Fasern sammeln",
+      "desc": "Gras, Schilf und Bast."
+    },
+    "wasser": {
+      "name": "Wasser holen",
+      "desc": "Füllt den Wasservorrat am Lager."
+    },
+    "bauen": {
+      "name": "Bauen",
+      "desc": "Arbeitet an Baustellen."
+    }
   },
   "buildings": {
     "lagerplatz": {
-      "name": "Lagerplatz", "desc": "Dein Lager. Hier kommt alles Gesammelte hin.",
-      "cost": {}, "work": 0, "buildable": false, "storage": { "nahrung": 25, "wasser": 10 }
+      "name": "Lagerplatz",
+      "desc": "Dein Lager. Hier kommt alles Gesammelte hin.",
+      "cost": {},
+      "work": 0,
+      "buildable": false,
+      "storage": {
+        "nahrung": 25,
+        "wasser": 10
+      }
     },
     "feuerstelle": {
-      "name": "Feuerstelle", "desc": "Wärmt, gibt nachts Licht und Schutz, gegartes Essen sättigt mehr. Verbrennt nachts und bei Kälte Holz.",
-      "cost": { "holz": 5, "stein": 4 }, "work": 3, "max": 3
+      "name": "Feuerstelle",
+      "desc": "Wärmt, gibt nachts Licht und Schutz, gegartes Essen sättigt mehr. Verbrennt nachts und bei Kälte Holz.",
+      "cost": {
+        "holz": 5,
+        "stein": 4
+      },
+      "work": 3,
+      "max": 3
     },
     "laubhuette": {
-      "name": "Laubhütte", "desc": "Unterschlupf aus Ästen, Laub und Gras. Schlafplatz für 2, schützt etwas vor Kälte.",
-      "cost": { "holz": 8, "fasern": 6 }, "work": 5, "beds": 2, "shelter": 0.5
+      "name": "Laubhütte",
+      "desc": "Unterschlupf aus Ästen, Laub und Gras. Schlafplatz für 2, schützt etwas vor Kälte.",
+      "cost": {
+        "holz": 8,
+        "fasern": 6
+      },
+      "work": 5,
+      "beds": 2,
+      "shelter": 0.5
     },
     "huette": {
-      "name": "Hütte", "desc": "Feste Rundhütte, mit Fellen abgedichtet. Schlafplatz für 3, hält im Winter warm.",
-      "cost": { "holz": 18, "stein": 6, "felle": 3, "fasern": 6 }, "work": 14, "beds": 3, "shelter": 0.85
+      "name": "Hütte",
+      "desc": "Feste Rundhütte, mit Fellen abgedichtet. Schlafplatz für 3, hält im Winter warm.",
+      "cost": {
+        "holz": 18,
+        "stein": 6,
+        "felle": 3,
+        "fasern": 6
+      },
+      "work": 14,
+      "beds": 3,
+      "shelter": 0.85
     },
     "vorratsgrube": {
-      "name": "Vorratsgrube", "desc": "Kühle, abgedeckte Grube. +50 Platz für Nahrung, sie verdirbt langsamer. Auch Abladeplatz.",
-      "cost": { "holz": 6, "stein": 6 }, "work": 6, "storage": { "nahrung": 50 }, "dropoff": true
+      "name": "Vorratsgrube",
+      "desc": "Kühle, abgedeckte Grube. +50 Platz für Nahrung, sie verdirbt langsamer. Auch Abladeplatz.",
+      "cost": {
+        "holz": 6,
+        "stein": 6
+      },
+      "work": 6,
+      "storage": {
+        "nahrung": 50
+      },
+      "dropoff": true
     },
     "wassergestell": {
-      "name": "Wasserschläuche", "desc": "Gestell mit Wasserschläuchen aus Fell. +25 Platz für Wasser.",
-      "cost": { "holz": 3, "felle": 2, "fasern": 2 }, "work": 2, "storage": { "wasser": 25 }
+      "name": "Wasserschläuche",
+      "desc": "Gestell mit Wasserschläuchen aus Fell. +25 Platz für Wasser.",
+      "cost": {
+        "holz": 3,
+        "felle": 2,
+        "fasern": 2
+      },
+      "work": 2,
+      "storage": {
+        "wasser": 25
+      }
     },
     "trockengestell": {
-      "name": "Trockengestell", "desc": "Fleisch und Fisch trocknen: Nahrung verdirbt nur noch halb so schnell.",
-      "cost": { "holz": 6, "fasern": 4 }, "work": 3, "max": 1
+      "name": "Trockengestell",
+      "desc": "Fleisch und Fisch trocknen: Nahrung verdirbt nur noch halb so schnell.",
+      "cost": {
+        "holz": 6,
+        "fasern": 4
+      },
+      "work": 3,
+      "max": 1
     },
     "dornenhecke": {
-      "name": "Dornenhecke", "desc": "Ring aus Dornenzweigen. Hält Wölfe und Füchse fern: mehr Sicherheit.",
-      "cost": { "holz": 4, "fasern": 6 }, "work": 3, "safety": 5, "max": 2
+      "name": "Dornenhecke",
+      "desc": "Ring aus Dornenzweigen. Hält Wölfe und Füchse fern: mehr Sicherheit.",
+      "cost": {
+        "holz": 4,
+        "fasern": 6
+      },
+      "work": 3,
+      "safety": 5,
+      "max": 2
     }
   },
   "animals": {
-    "hase":        { "name": "Hase", "art": "einen",        "meat": 3,  "hide": 0, "chance": 0.55, "speed": 4.5 },
-    "hirsch":      { "name": "Hirsch", "art": "einen",      "meat": 12, "hide": 1, "chance": 0.35, "speed": 4 },
-    "wildschwein": { "name": "Wildschwein", "art": "ein", "meat": 10, "hide": 1, "chance": 0.3,  "speed": 3.2 }
+    "hase": {
+      "name": "Hase",
+      "art": "einen",
+      "meat": 3,
+      "hide": 0,
+      "chance": 0.55,
+      "speed": 4.5
+    },
+    "hirsch": {
+      "name": "Hirsch",
+      "art": "einen",
+      "meat": 12,
+      "hide": 1,
+      "chance": 0.35,
+      "speed": 4
+    },
+    "wildschwein": {
+      "name": "Wildschwein",
+      "art": "ein",
+      "meat": 10,
+      "hide": 1,
+      "chance": 0.3,
+      "speed": 3.2
+    }
   },
-  "names": ["Aru", "Bela", "Kian", "Mira", "Tanu", "Esra", "Odo", "Lio", "Nava", "Ruk", "Sela", "Ivo", "Yara", "Tamo", "Edda", "Rian", "Suna", "Kalo", "Ilva", "Joru", "Vela", "Bram", "Nika", "Oska", "Tilda", "Faro", "Lena", "Moro", "Asa", "Henn"],
+  "names": [
+    "Aru",
+    "Bela",
+    "Kian",
+    "Mira",
+    "Tanu",
+    "Esra",
+    "Odo",
+    "Lio",
+    "Nava",
+    "Ruk",
+    "Sela",
+    "Ivo",
+    "Yara",
+    "Tamo",
+    "Edda",
+    "Rian",
+    "Suna",
+    "Kalo",
+    "Ilva",
+    "Joru",
+    "Vela",
+    "Bram",
+    "Nika",
+    "Oska",
+    "Tilda",
+    "Faro",
+    "Lena",
+    "Moro",
+    "Asa",
+    "Henn"
+  ],
   "balance": {
     "carry": 10,
     "walkTilesPerHour": 3,
@@ -72,6 +238,54 @@
     "fireWoodPerHour": 0.125,
     "wandererMinAttract": 45,
     "stammPeople": 5,
-    "stammDays": 10
+    "stammDays": 10,
+    "actionSpeed": 1.6
+  },
+  "difficulty": {
+    "_info": "needs = wie schnell Hunger/Durst steigen, work = Ertrag und Baugeschwindigkeit, cold = Kälteverlust, spoil = Verderb, fox = Diebstahl, attract = Zuschlag auf die Wanderer-Schwelle, start = Startvorrat, bushes = Beerenbüsche in Lagernähe",
+    "leicht": {
+      "name": "Leicht",
+      "needs": 0.75,
+      "work": 1.25,
+      "cold": 0.75,
+      "spoil": 0.6,
+      "fox": 0.5,
+      "attract": -5,
+      "bushes": 6,
+      "start": {
+        "nahrung": 20,
+        "wasser": 10,
+        "holz": 5,
+        "stein": 4
+      }
+    },
+    "normal": {
+      "name": "Normal",
+      "needs": 1,
+      "work": 1,
+      "cold": 1,
+      "spoil": 1,
+      "fox": 1,
+      "attract": 0,
+      "bushes": 4,
+      "start": {
+        "nahrung": 12,
+        "wasser": 8
+      }
+    },
+    "schwer": {
+      "name": "Schwer",
+      "needs": 1.2,
+      "work": 0.85,
+      "cold": 1.2,
+      "spoil": 1.3,
+      "fox": 1.5,
+      "attract": 5,
+      "bushes": 2,
+      "start": {
+        "nahrung": 4,
+        "wasser": 2
+      }
+    }
   }
 }

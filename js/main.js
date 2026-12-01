@@ -158,7 +158,7 @@ function newWorld() {
   $('loading').hidden = false;
   app.pendingUi = null;
   app.pendingMilestone = true;
-  app.worker.postMessage({ type: 'newWorld', seedText: seed, sizeKey: $('in-size').value });
+  app.worker.postMessage({ type: 'newWorld', seedText: seed, sizeKey: $('in-size').value, diff: $('in-diff').value });
 }
 
 function loadFromData(data) {
@@ -242,6 +242,7 @@ function maybeRemindExport() {
 // ---------- Oberfläche ----------
 function bindUi() {
   $('btn-new').onclick = newWorld;
+  $('ui-diff').onchange = (e) => { app.worker.postMessage({ type: 'cmd', cmd: { type: 'setDiff', diff: e.target.value } }); e.target.blur(); };
   $('btn-dice').onclick = () => { $('in-seed').value = randomSeedText(); };
   $('in-seed').addEventListener('keydown', (e) => { if (e.key === 'Enter') newWorld(); });
   $('btn-continue').onclick = async () => {
@@ -534,6 +535,7 @@ function applyInfo(info) {
   const wName = { klar: 'klar', wolken: 'bewölkt', regen: 'Regen', sturm: 'Unwetter', schnee: 'Schnee' }[info.weather] ?? '';
   $('ui-weather').textContent = `${wIcon} ${info.temp} °C`;
   $('ui-weather').title = wName;
+  if (info.diff && $('ui-diff').value !== info.diff && document.activeElement !== $('ui-diff')) $('ui-diff').value = info.diff;
 }
 
 function renderStock() {

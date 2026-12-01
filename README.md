@@ -17,6 +17,10 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 - Ab 2 Personen **Sippe**, ab 5 Personen, die 10 Tage am Stück gut versorgt sind, **Stamm** (Meilenstein-Speicherstand).
 - Tag und Nacht mit Feuerschein, Wetter (Regen, Unwetter, Schnee), Temperatur je Jahreszeit, Höhe und Gelände,
   Herbstlaub und Schneedecke im Winter, Vorräte verderben (Vorratsgrube und Trockengestell bremsen das).
+- **Schwierigkeit** Leicht / Normal / Schwer: beim Erschaffen wählbar und jederzeit oben in der Leiste änderbar
+  (Startvorrat, Beerenbüsche am Lager, Hunger/Durst, Ertrag, Kälte, Verderb, Füchse).
+- Ein Spieltag dauert bei normaler Geschwindigkeit 80 Sekunden. Aufträge in der Nacht werden noch ein paar Stunden ausgeführt,
+  nur bei echter Erschöpfung wird zuerst geschlafen (mit Hinweis).
 - Kurze Tipps, wenn etwas fehlt. Alte Spielstände aus Phase 0 werden automatisch übernommen.
 - Spieldaten (Kosten, Werte, Texte) in `data/phase1.json`, ohne Code änderbar.
 

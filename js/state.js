@@ -3,7 +3,7 @@
 
 export const SAVE_FORMAT = 'ascendia-save';
 export const SAVE_VERSION = 3;
-export const GAME_VERSION = '0.4.1';
+export const GAME_VERSION = '0.4.2';
 
 export const DAYS_PER_YEAR = 120; // 4 Jahreszeiten à 30 Tage
 export const SEASONS = ['Frühling', 'Sommer', 'Herbst', 'Winter'];
@@ -33,6 +33,7 @@ export function createState(world, settings) {
   return {
     seedText: world.seedText,
     sizeKey: settings.sizeKey,
+    settings: { diff: settings.diff ?? 'normal' },
     stage: 'einzelperson',
     time: { year: 1, day: 0, hour: 8 },
     world,

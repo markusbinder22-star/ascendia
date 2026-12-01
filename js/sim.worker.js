@@ -5,7 +5,7 @@ import { generateWorld, WORLD_SIZES } from './worldgen.js';
 import { createState } from './state.js';
 import * as G from './game.js';
 
-const HOURS_PER_SECOND = 0.5; // bei Geschwindigkeit 1: ein Spieltag = 48 Sekunden
+const HOURS_PER_SECOND = 0.3; // bei Geschwindigkeit 1: ein Spieltag = 80 Sekunden (Arbeit läuft über balance.actionSpeed schneller)
 const TICK_MS = 100;
 
 let state = null;
@@ -67,7 +67,7 @@ function handle(msg) {
       const size = WORLD_SIZES[msg.sizeKey] ?? WORLD_SIZES.mittel;
       const t0 = performance.now();
       const world = generateWorld(msg.seedText, size);
-      state = createState(world, { sizeKey: msg.sizeKey });
+      state = createState(world, { sizeKey: msg.sizeKey, diff: msg.diff });
       G.setupGame(state);
       speed = 0; acc = 0;
       sendWorld('new');
