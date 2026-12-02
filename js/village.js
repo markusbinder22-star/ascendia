@@ -599,7 +599,7 @@ function claimedBy(s, b, p) { return s.game.people.filter((q) => q !== p && q.ta
 
 export function freeSlots(s, type, p) {
   let n = 0;
-  for (const b of s.game.buildings) if (b.done && b.type === type) n += Math.max(0, (D.buildings[type].workers ?? 1) - claimedBy(s, b, p));
+  for (const b of s.game.buildings) if (b.done && b.type === type && !(b.staff === 'fest' && p?.post !== b.id)) n += Math.max(0, (D.buildings[type].workers ?? 1) - claimedBy(s, b, p));
   return n;
 }
 /** Welche Werkstatt ist für diese Person gerade am sinnvollsten? */
@@ -613,20 +613,28 @@ function pickWorkshop(s, p, job) {
     if (!b.done || !def?.prod) continue;
     if ((def.job ?? 'handwerk') !== job) continue;
     if (claimedBy(s, b, p) >= (def.workers ?? 1)) continue;
+    if (b.staff === 'fest' && p.post !== b.id) continue; // fest besetzt: nur eingeteilte Leute
+    let bestR = null, bestV = 0;
     for (let ri = 0; ri < def.prod.length; ri++) {
+      if (b.mode != null && b.mode !== ri) continue; // Produkt von Hand gewählt
       const r = def.prod[ri];
       if (!Object.entries(r.in).every(([k, v]) => (g.stock[k] ?? 0) >= v + (k === 'holz' ? 2 : 0))) continue;
       let val = 0;
       for (const [k, v] of Object.entries(r.out)) {
-        const target = Math.min(cap[k] ?? 999, targetStock(s, k, n));
+        const target = b.mode != null ? (cap[k] ?? 999) : Math.min(cap[k] ?? 999, targetStock(s, k, n));
         const need = clamp(1 - (g.stock[k] ?? 0) / Math.max(1, target), 0, 1);
         let w = need * v;
         if (g.econ) w *= 0.5 + 0.5 * price(s, k) / (D.economy.base[k] ?? 1);
+        if (b.mode == null && g.armsPref && (k === 'waffen' || k === 'schilde')) w *= g.armsPref === k ? 1.6 : 0.6;
         val = Math.max(val, w);
       }
-      val /= 1 + dist(p, b) / 30;
-      if (val > bv) { bv = val; best = { b, ri }; }
-      break; // erstes machbares Rezept
+      if (val > bestV) { bestV = val; bestR = ri; }
+      if (b.mode == null && b.type !== 'waffenschmiede') break; // erstes machbares Rezept
+    }
+    if (bestR != null) {
+      let val = bestV / (1 + dist(p, b) / 30);
+      if (p.post === b.id) val = val * 3 + 0.5;
+      if (val > bv) { bv = val; best = { b, ri: bestR }; }
     }
   }
   return best;
@@ -641,14 +649,20 @@ export function craftDemand(s, job, p) {
     const def = D.buildings[b.type];
     if (!b.done || !def?.prod || (def.job ?? 'handwerk') !== job) continue;
     if (claimedBy(s, b, p) >= (def.workers ?? 1)) continue;
-    const r = def.prod.find((r) => Object.entries(r.in).every(([k, v]) => (g.stock[k] ?? 0) >= v + (k === 'holz' ? 2 : 0)));
+    if (b.staff === 'fest' && p?.post !== b.id) continue;
+    const r = def.prod.find((r, ri) => (b.mode == null || b.mode === ri) && Object.entries(r.in).every(([k, v]) => (g.stock[k] ?? 0) >= v + (k === 'holz' ? 2 : 0)));
     if (!r) continue;
-    if (Object.keys(r.out).some((k) => (g.stock[k] ?? 0) < Math.min(cap[k] ?? 999, targetStock(s, k, n)) * 0.95)) c++;
+    if (Object.keys(r.out).some((k) => (g.stock[k] ?? 0) < (b.mode != null ? (cap[k] ?? 999) : Math.min(cap[k] ?? 999, targetStock(s, k, n))) * 0.95)) c++;
   }
   return c;
 }
 /** Wie viel von einem Gut auf Vorrat liegen soll */
 export function targetStock(s, k, n) {
+  if (k === 'waffen' || k === 'schilde') {
+    const fighters = s.game.people.filter((q) => q.status === 'member' && (q.job === 'krieger' || q.job === 'wache' || q.task?.k === 'patrol')).length;
+    const hunters = s.game.people.filter((q) => q.status === 'member' && (q.job === 'jagen' || q.task?.job === 'jagen')).length;
+    return k === 'waffen' ? Math.ceil(fighters + hunters + n * 0.25 + 3) : Math.ceil(fighters + n * 0.15 + 2);
+  }
   const t = { mehl: 12, brot: n * 3, gemuese: n * 2, lehm: 20, keramik: n * 0.8 + 4, bretter: 30, werkzeug: n * 0.6 + 3, leder: 8, stoff: 8, kleidung: n * 0.8 + 2, medizin: 4 + n * 0.2, bier: n * 0.8 + 4 };
   return t[k] ?? 20;
 }
@@ -718,13 +732,13 @@ function startHeal(s, p) {
 function startStudy(s, p, job) {
   const g = s.game;
   const type = { forschen: 'schreibstube', lehren: 'schule', wache: 'wache', krieger: 'kaserne' }[job];
-  const list = g.buildings.filter((b) => b.done && b.type === type && claimedBy(s, b, p) < (D.buildings[type].workers ?? 1));
+  const list = g.buildings.filter((b) => b.done && b.type === type && claimedBy(s, b, p) < (D.buildings[type].workers ?? 1) && !(b.staff === 'fest' && p.post !== b.id));
   if (!list.length) {
     G.idle(s, p);
-    p.act = g.buildings.some((b) => b.type === type) ? `Kein freier Platz (${D.buildings[type].name})` : `Braucht ein Gebäude: ${D.buildings[type].name}`;
+    p.act = g.buildings.some((b) => b.type === type && b.staff === 'fest' && p.post !== b.id) ? `${D.buildings[type].name} ist fest besetzt` : g.buildings.some((b) => b.type === type) ? `Kein freier Platz (${D.buildings[type].name})` : `Braucht ein Gebäude: ${D.buildings[type].name}`;
     return true;
   }
-  const b = G.nearestOf(p, list);
+  const b = list.find((x) => x.id === p.post) ?? G.nearestOf(p, list);
   const patrol = job === 'wache' || job === 'krieger';
   p.task = { k: patrol ? 'patrol' : 'study', id: b.id, phase: 'go', job, left: patrol ? 0 : 4 };
   const sp = G.spotAround(s, b, p, 1, 1.5);
@@ -987,4 +1001,20 @@ export function debugBoost(s, opts = {}) {
   if (opts.pred) for (let k = 0; k < 3; k++) { const kind = k === 2 ? 'baer' : 'wolf'; const x = g.camp.x + 4 + k * 1.5, y = g.camp.y + 2 + k; g.animals.push({ id: g.nextId++, kind, x, y, dir: 1, anim: 'idle', tx: x, ty: y, wait: 50, flee: 0, pred: true, home: { x: x + 15, y } }); }
   N.debug(s, opts);
   if (opts.ripe) for (const b of g.buildings) if (b.crop && b.done) { b.crop = { st: 'saat', g: Math.random() }; if (Math.random() < 0.3) b.crop.st = 'reif'; G.markBuildingsDirty(); }
+}
+
+// ---------- Waffen: Wirkung von Jagdwaffen und Schilden auf Vorrat ----------
+export function weaponFx(s) {
+  const g = s.game, W = D.weapons;
+  if (!W) return { hunt: 0, meat: 0, def: 0, armor: 0, soldier: 1, waffen: 0, schilde: 0 };
+  const waffen = Math.floor(g.stock.waffen ?? 0), schilde = Math.floor(g.stock.schilde ?? 0);
+  const hunters = Math.max(1, g.people.filter((q) => q.status === 'member' && (q.task?.job === 'jagen' || q.job === 'jagen')).length);
+  const cover = Math.min(1, waffen / hunters);
+  const sol = g.people.filter((q) => q.status === 'member' && (q.job === 'krieger' || q.task?.job === 'krieger')).length;
+  return {
+    waffen, schilde,
+    hunt: W.huntMax * cover, meat: W.meatMax * cover,
+    def: Math.min(W.defMax, waffen * W.defPerWeapon), armor: Math.min(W.armorMax, schilde * W.defPerShield),
+    soldier: 1 + W.soldierWeapon * Math.min(1, waffen / Math.max(1, sol)) + W.soldierShield * Math.min(1, schilde / Math.max(1, sol)),
+  };
 }

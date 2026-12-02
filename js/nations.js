@@ -219,9 +219,9 @@ export function nationLabel(n, form) { return F(n, form); }
 const resName = (k) => k === 'taler' ? 'Taler' : D.resources[k]?.name ?? k;
 
 // ---------- Heer ----------
-export function soldiers(s) { return G.members(s).filter((p) => !p.child && p.job === 'krieger'); }
+export function soldiers(s) { return G.members(s).filter((p) => !p.child && (p.job === 'krieger' || p.task?.job === 'krieger' || p.task?.k === 'march')); }
 export function horseMul(s) { return s.game.techs?.pferdezucht ? 1.4 : 1; }
-export function soldierPower(s, list) { return (list ?? soldiers(s)).reduce((a, p) => a + ND().soldierPower * (0.6 + 0.4 * (p.health / 100)) * (0.85 + 0.15 * (p.skill?.jagen ?? 1)), 0) * horseMul(s); }
+export function soldierPower(s, list) { return (list ?? soldiers(s)).reduce((a, p) => a + ND().soldierPower * (0.6 + 0.4 * (p.health / 100)) * (0.85 + 0.15 * (p.skill?.jagen ?? 1)), 0) * horseMul(s) * V.weaponFx(s).soldier; }
 export function homeSoldiers(s) { return soldiers(s).filter((p) => p.task?.k !== 'march'); }
 export function allyHelp(s) { return (s.game.nations ?? []).filter((n) => n.rel === 'ally').reduce((a, n) => a + n.army * 0.5, 0); }
 export function alliesCount(s) { return (s.game.nations ?? []).filter((n) => n.rel === 'ally' || n.rel === 'vassal' || n.rel === 'annexed').length; }

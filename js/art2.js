@@ -806,6 +806,40 @@ DRAW_B2.aussenposten = (g) => {
   line(g, 0.8, 0x3a2a18, [[fx, fy], [fx, fy - 24]]);
   poly(g, 0xd8a030, [[fx, fy - 24], [fx + 8, fy - 22.5], [fx, fy - 20]]);
 };
+DRAW_B2.waffenschmiede = (g) => {
+  shadowIso(g, 28, 22);
+  groundPatch(g, 26, 20, 0x6a6258, 0.5);
+  // Schmiede aus Stein mit offenem Vordach
+  const c = new PIXI.Graphics();
+  house(c, 16, 14, 10, { wall: 0x8e877a, brick: true, roof: 0x5a4a3a, rh: 8, door: true, doorU: -3, seed: 71 });
+  c.position.set(...P(-4, -4));
+  g.addChild(c);
+  // Esse mit Glut
+  const [ex, ey] = P(6, -2);
+  poly(g, 0x6e685c, [[ex - 6, ey], [ex + 6, ey], [ex + 6, ey - 8], [ex - 6, ey - 8]]);
+  poly(g, 0x58524a, [[ex + 6, ey], [ex + 10, ey - 3], [ex + 10, ey - 11], [ex + 6, ey - 8]]);
+  poly(g, 0x7a746a, [[ex - 6, ey - 8], [ex + 6, ey - 8], [ex + 10, ey - 11], [ex - 2, ey - 11]]);
+  g.beginFill(0x2a1a12); g.drawEllipse(ex + 1, ey - 9.5, 4.2, 1.4); g.endFill();
+  g.beginFill(0xd85a1c); g.drawEllipse(ex + 1, ey - 9.6, 3.2, 1); g.endFill();
+  g.beginFill(0xffb040); g.drawEllipse(ex + 0.6, ey - 9.8, 1.8, 0.6); g.endFill();
+  // Kamin
+  poly(g, 0x7a746a, [[ex + 2, ey - 11], [ex + 6, ey - 13], [ex + 6, ey - 30], [ex + 2, ey - 28]]);
+  poly(g, 0x5e584e, [[ex + 6, ey - 13], [ex + 8, ey - 12], [ex + 8, ey - 29], [ex + 6, ey - 30]]);
+  // Amboss auf Holzklotz
+  const [ax, ay] = P(2, 8);
+  g.beginFill(0x000000, 0.2); g.drawEllipse(ax + 1, ay + 1, 5, 2); g.endFill();
+  poly(g, 0x6a4a2a, [[ax - 2.5, ay], [ax + 2.5, ay], [ax + 2.5, ay - 4], [ax - 2.5, ay - 4]]);
+  poly(g, 0x3a3a40, [[ax - 5, ay - 4], [ax + 4, ay - 4], [ax + 2.5, ay - 6], [ax - 2.5, ay - 6]]);
+  poly(g, 0x5a5a62, [[ax - 5, ay - 6], [ax + 5, ay - 6], [ax + 4, ay - 7.5], [ax - 6.5, ay - 7.5]]);
+  line(g, 0.8, 0x4a3420, [[ax + 4, ay - 8], [ax + 8, ay - 11]]); poly(g, 0x6a6a72, [[ax + 7, ay - 12.5], [ax + 9.5, ay - 11], [ax + 8.5, ay - 9.5], [ax + 6, ay - 11]]);
+  // Waffengestell: Speere und Bögen
+  spearRack(g, ...P(-11, 6));
+  const [bx, by] = P(-6, 10);
+  for (let k = 0; k < 2; k++) { g.lineStyle(0.9, 0x7a5230, 1); g.arc(bx + k * 3, by - 7, 6, -1.2, 1.2); g.lineStyle(0.3, 0xe8e0c8, 0.9); g.moveTo(bx + k * 3 + 2.2, by - 12.6); g.lineTo(bx + k * 3 + 2.2, by - 1.4); g.lineStyle(0); }
+  // Schilde an der Wand
+  shield(g, ...P(-8, 3, 5), 0x8a2a2a); shield(g, ...P(-3, 3, 5), 0x3a5a8a);
+  barrel(g, ...P(10, 8), 0.7);
+};
 /** Fahnen der fremden Völker: Stange und weißes Tuch (wird eingefärbt) */
 export function bannerTextures(bake) {
   const pole = bake((g) => { line(g, 1.1, 0x3a2a18, [[14, 4], [14, -38]]); g.beginFill(0xc8a040); g.drawCircle(14, -38.5, 1.1); g.endFill(); });
@@ -817,7 +851,7 @@ export const FLAT = new Set(['feld', 'garten', 'versammlungsplatz', 'lehmgrube',
 /** Schornsteine: Position für Rauch, wenn die Werkstatt arbeitet (relativ zum Fußpunkt) */
 export const CHIMNEY = {
   baeckerei: [P(5, -3, 0)[0], -26], toepferei: [13, -12], brauerei: [P(-5, -2)[0], -26], lehmhaus: [P(-6, -3)[0], -28],
-  schreibstube: [P(7, -3)[0], -28], fachwerkhaus: [P(-7, -3)[0], -42], badehaus: [P(6, -4)[0], -26], taverne: [P(6, -3)[0], -30],
+  schreibstube: [P(7, -3)[0], -28], waffenschmiede: [P(6, -2)[0] + 5, P(6, -2)[1] - 31], fachwerkhaus: [P(-7, -3)[0], -42], badehaus: [P(6, -4)[0], -26], taverne: [P(6, -3)[0], -30],
 };
 /** Wohnhäuser rauchen im Winter immer */
 export const HOME_SMOKE = new Set(['lehmhaus', 'fachwerkhaus']);

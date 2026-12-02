@@ -399,6 +399,11 @@ function expeditionHourly(s) {
 }
 function exploreHourly(s) {
   expeditionHourly(s);
+  if (Math.floor(s.time.hour) === 6 || s.game.fogNear == null) { // Anteil unerforschtes Land in 50 Feldern ums Lager (für Späher)
+    const g = s.game, ex = s.world.explored; let u = 0, all = 0;
+    for (let k = 0; k < 80; k++) { const a = k * 2.399, r = 10 + (k % 10) * 4, x = Math.round(g.camp.x + Math.cos(a) * r), y = Math.round(g.camp.y + Math.sin(a) * r); if (!inMap(s, x, y) || !isLand(s, y * s.world.w + x)) continue; all++; if (ex && !ex[y * s.world.w + x]) u++; }
+    g.fogNear = all ? u / all : 0;
+  }
   const r = SIGHT[s.stage] ?? 9;
   for (const p of s.game.people) if (p.status === 'member') reveal(s, p.x, p.y, r);
 }
@@ -902,9 +907,11 @@ function chooseAutoJob(s, p) {
     sc.handwerk = shops ? 2.4 + shops * 0.8 : 0;
     const sickN = members(s).filter((q) => q.sick).length;
     if (!V.jobLocked(s, 'heilen') && g.buildings.some((b) => b.done && b.type === 'heiler')) sc.heilen = (sickN ? 5 : 0) + ((g.stock.medizin ?? 0) < 3 ? 1.5 : 0);
-    for (const [j, type, v] of [['forschen', 'schreibstube', 3], ['lehren', 'schule', 3], ['wache', 'wache', 1.8]]) {
+    const atWar = (g.nations ?? []).some((n) => n.rel === 'war');
+    for (const [j, type, v] of [['forschen', 'schreibstube', 3], ['lehren', 'schule', 3], ['wache', 'wache', 1.8], ['krieger', 'kaserne', atWar ? 4 : 0.9]]) {
       if (!V.jobLocked(s, j) && V.freeSlots(s, type, p) > 0) sc[j] = v * (j === 'forschen' && !g.research?.cur ? 0.6 : 1);
     }
+    if (!V.jobLocked(s, 'erkunden') && (g.fogNear ?? 0) > 0.15 && !members(s).some((q) => q !== p && q.task?.job === 'erkunden')) sc.erkunden = 0.8;
     const needHerbs = g.buildings.some((b) => b.done && b.type === 'heiler') || !g.techs?.heilkunde;
     sc.kraeuter = needHerbs && (g.stock.kraeuter ?? 0) < 8 ? 1.2 : 0.1;
     if (g.econ) {
@@ -1194,15 +1201,17 @@ function act(s, p, dt) {
       t.cd = 0.5;
       const info = D.animals[a.kind];
       const spear = info.predator ? (g.techs?.werkzeug ? 1 : 0.55) : 1;
-      if (rnd() < info.chance * p.skill.jagen * spear) {
+      const wf = V.weaponFx(s);
+      if (rnd() < info.chance * p.skill.jagen * spear * (1 + wf.hunt)) {
         a.dead = true;
-        const meat = Math.max(1, Math.round(info.meat * (0.6 + 0.4 * p.skill.jagen)));
+        const meat = Math.max(1, Math.round(info.meat * (0.6 + 0.4 * p.skill.jagen) * (1 + wf.meat)));
+        if (wf.hunt > 0) { g.stock.waffen = Math.max(0, (g.stock.waffen ?? 0) - D.weapons.wearPerHunt); V.usedRes(s, 'waffen', D.weapons.wearPerHunt); }
         // Felle: großes Wild zwei, Hasen manchmal eins; gute Jäger bringen mehr
         const hideBase = info.hide ? info.hide * 2 : (rnd() < 0.5 ? 1 : 0);
         const hide = hideBase ? Math.round(hideBase * (0.6 + 0.4 * p.skill.jagen)) + (p.skill.jagen >= 1.25 ? 1 : 0) : 0;
         p.carry = { res: 'nahrung', amt: meat, hide };
         p.huntFails = 0;
-        pushEvent('hunt', `${p.player ? 'Du hast' : p.name + ' hat'} ${info.art} ${info.name} erlegt (+${meat} Nahrung${hide ? `, +${hide} ${hide > 1 ? 'Felle' : 'Fell'}` : ''}).`);
+        pushEvent('hunt', `${p.player ? 'Du hast' : p.name + ' hat'} ${info.art} ${info.name} erlegt (+${meat} Nahrung${hide ? `, +${hide} ${hide > 1 ? 'Felle' : 'Fell'}` : ''})${wf.hunt > 0.05 ? ' · mit Jagdwaffen' : ''}.`);
         startDeliver(s, p);
       } else if (info.predator && rnd() < 0.3) {
         // Raubtiere wehren sich: verletzt, aber nicht tödlich
@@ -1314,8 +1323,10 @@ export function defenseOf(s) {
   const group = Math.min(3, ms.length * 0.35);
   const guards = g.people.filter((p) => p.task?.k === 'patrol' && p.task.job !== 'krieger').length * 2;
   const spears = g.techs?.werkzeug ? 1 : 0;
+  const wf = V.weaponFx(s);
+  const weapons = +wf.def.toFixed(1), shields = +wf.armor.toFixed(1);
   const soldiers = N.soldierPower(s, N.homeSoldiers(s));
-  return { fire, hedge, group, guards, spears, soldiers, total: fire + hedge + group + guards + spears + soldiers };
+  return { fire, hedge, group, guards, spears, weapons, shields, soldiers, total: fire + hedge + group + guards + spears + weapons + shields + soldiers };
 }
 function predatorsHourly(s, h) {
   const g = s.game;
@@ -1433,7 +1444,7 @@ export function command(s, c) {
   switch (c.type) {
     case 'setJob': {
       if (!p || p.status !== 'member') return;
-      p.job = c.job; p.pref = null; p.after = null;
+      p.job = c.job; p.pref = null; p.after = null; p.post = null;
       if (p.task && !['sleep', 'warm', 'drink'].includes(p.task.k) || p.task?.k === 'idle') { p.task = null; p.path = null; }
       p.act = D.jobs[c.job].name;
       break;
@@ -1573,6 +1584,44 @@ export function command(s, c) {
       pushEvent('toast', b.done ? `${def.name} abgerissen (halbes Material zurück).` : `Baustelle ${def.name} aufgegeben (Material zurück).`);
       break;
     }
+    case 'setMode': {
+      const b = g.buildings.find((x) => x.id === c.id);
+      if (!b || !D.buildings[b.type]?.prod) return;
+      b.mode = c.mode == null || c.mode === 'auto' ? null : +c.mode;
+      for (const q of g.people) if (q.task?.k === 'craft' && q.task.id === b.id && q.task.phase !== 'work') { q.task = null; q.path = null; }
+      pushEvent('toast', `${D.buildings[b.type].name}: ${b.mode == null ? 'stellt selbstständig her, was gebraucht wird' : 'stellt nur noch ' + (D.buildings[b.type].prod[b.mode].name ?? Object.keys(D.buildings[b.type].prod[b.mode].out).map((k) => D.resources[k].name).join(', ')) + ' her'}.`);
+      dirtyBuildings = true;
+      break;
+    }
+    case 'armsPref': { g.armsPref = c.pref || null; break; }
+    case 'staff': {
+      const b = g.buildings.find((x) => x.id === c.id);
+      if (!b) return;
+      b.staff = c.mode === 'fest' ? 'fest' : null;
+      if (b.staff) for (const q of g.people) if (q.task?.id === b.id && q.post !== b.id && ['craft', 'patrol', 'study'].includes(q.task.k)) { q.task = null; q.path = null; }
+      pushEvent('toast', `${D.buildings[b.type].name}: ${b.staff ? 'nur fest eingeteilte Leute arbeiten hier' : 'wird selbstständig besetzt'}.`);
+      dirtyBuildings = true;
+      break;
+    }
+    case 'assign': {
+      const b = g.buildings.find((x) => x.id === c.id && x.done);
+      const def = b && D.buildings[b.type];
+      if (!def || !(def.job || def.prod)) return;
+      const job = def.job ?? 'handwerk';
+      if (c.n > 0) {
+        const posted = g.people.filter((q) => q.post === b.id && q.status === 'member').length;
+        if (posted >= (def.workers ?? 1)) { pushEvent('toast', `${def.name}: alle ${def.workers ?? 1} Plätze sind schon fest besetzt.`); return; }
+        const cand = members(s).filter((q) => !q.child && !q.player && q.post == null && q.job !== 'krieger' && !q.sick).sort((a, z) => (V.skillOf(z, job) - V.skillOf(a, job)) + ((a.job === 'auto' ? 0 : 0.3) - (z.job === 'auto' ? 0 : 0.3)));
+        const q = cand[0];
+        if (!q) { pushEvent('toast', 'Niemand frei.'); return; }
+        q.job = job; q.post = b.id; q.task = null; q.path = null; q.pref = null;
+        pushEvent('toast', `${q.name} arbeitet jetzt fest bei ${def.name} (${D.jobs[job]?.name ?? job}).`);
+      } else {
+        const q = g.people.find((x) => x.post === b.id && x.status === 'member');
+        if (q) { q.post = null; q.job = 'auto'; q.task = null; q.path = null; pushEvent('toast', `${q.name} sucht sich wieder selbst Arbeit.`); }
+      }
+      break;
+    }
     default: {
       const err = N.command(s, c);
       if (err) pushEvent('toast', err);
@@ -1678,7 +1727,7 @@ export function buildingsList(s) {
   const lineAt = new Map();
   for (const b of s.game.buildings) if (D.buildings[b.type]?.line) lineAt.set(b.x + ',' + b.y, b.type);
   const mask = (b) => (lineAt.get((b.x + 1) + ',' + b.y) === b.type ? 1 : 0) | (lineAt.get(b.x + ',' + (b.y + 1)) === b.type ? 2 : 0) | (lineAt.get((b.x - 1) + ',' + b.y) === b.type ? 4 : 0) | (lineAt.get(b.x + ',' + (b.y - 1)) === b.type ? 8 : 0);
-  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: D.buildings[b.type]?.line ? 'm' + mask(b) : V.fieldVariant(b), line: !!D.buildings[b.type]?.line, u: !!b.unpaid, a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null })).concat(N.buildingsList(s));
+  return s.game.buildings.map((b) => ({ id: b.id, type: b.type, x: b.x, y: b.y, done: b.done, progress: b.progress, work: D.buildings[b.type]?.work ?? 0, burning: !!b.burning, v: D.buildings[b.type]?.line ? 'm' + mask(b) : V.fieldVariant(b), line: !!D.buildings[b.type]?.line, u: !!b.unpaid, a: !!b.active, crop: b.crop ? { st: b.crop.st, g: Math.round(b.crop.g * 100) } : null, m: b.mode ?? null, sf: b.staff ?? null })).concat(N.buildingsList(s));
 }
 
 export function info(s) {
@@ -1709,6 +1758,9 @@ export function info(s) {
     war: (g.nations ?? []).filter((n) => n.rel === 'war').map((n) => n.name),
     soldiers: N.soldiers(s).length,
     nat: N.natBrief(s),
+    fx: buildingFx(s),
+    armsPref: g.armsPref ?? null,
+    def: defenseOf(s),
     sick: members(s).filter((p) => p.sick).length,
     harvests: g.harvests ?? 0,
     people: g.people.filter((p) => p.status !== 'gone').map((p) => ({
@@ -1716,7 +1768,7 @@ export function info(s) {
       needs: Object.fromEntries(Object.entries(p.needs).map(([k, v]) => [k, Math.round(v)])),
       health: Math.round(p.health), mood: p.mood, age: p.age, skill: p.skill, tr: p.child ? null : V.traitsOf(p),
       sick: p.sick ? D.village.disease.kinds[p.sick.k]?.name ?? 'krank' : null, child: !!p.child, edu: Math.round(p.edu ?? 0),
-      coins: g.econ ? Math.floor(p.coins ?? 0) : null, cls: p.cls ?? null,
+      coins: g.econ ? Math.floor(p.coins ?? 0) : null, cls: p.cls ?? null, post: p.post ?? null, tid: p.task?.id ?? null,
       carry: p.carry && p.carry.amt >= 0.5 ? { res: p.carry.res, amt: Math.floor(p.carry.amt) } : null,
       x: p.x, y: p.y,
     })),
@@ -1745,4 +1797,27 @@ export function tileActions(s, x, y) {
   const near = s.game.animals.filter((a) => Math.hypot(a.x - x, a.y - y) < 2.5);
   if (near.length) add('jagen', `${D.animals[near[0].kind].name} jagen`, null);
   return out.map((o) => ({ ...o, aid: o.job === 'jagen' ? near[0].id : undefined }));
+}
+
+// ---------- Wirkung der Gebäude (für die Feld-Info) ----------
+function buildingFx(s) {
+  const g = s.game;
+  const have = new Set(g.buildings.filter((b) => b.done).map((b) => b.type));
+  const out = {};
+  const d = defenseOf(s);
+  const pct = (v) => Math.round(v * 100);
+  if (have.has('werkbank')) out.werkbank = (g.stock.werkzeug ?? 0) >= 1 ? `Werkzeug auf Vorrat: alle arbeiten ${pct(D.village.toolBonus)} % schneller, Speere schützen vor Raubtieren.` : 'Kein Werkzeug auf Vorrat: gerade kein Bonus.';
+  if (have.has('waffenschmiede')) {
+    const wf = V.weaponFx(s);
+    out.waffenschmiede = wf.waffen || wf.schilde ? `Jetzt: Jagd +${pct(wf.hunt)} % Trefferchance und +${pct(wf.meat)} % Fleisch, Verteidigung +${(wf.def + wf.armor).toFixed(1)}, Krieger +${pct(wf.soldier - 1)} % Kampfkraft (${wf.waffen} Jagdwaffen, ${wf.schilde} Schilde auf Vorrat).` : 'Noch keine Waffen auf Vorrat: noch keine Wirkung. Jede Waffe stärkt Jagd und Verteidigung.';
+  }
+  const defLine = `Verteidigung am Lager gesamt ${d.total.toFixed(1)}: Feuer ${d.fire}, Mauern ${d.hedge.toFixed(1)}, Wachen ${d.guards}, Waffen ${(d.weapons + d.spears).toFixed(1)}, Schilde ${d.shields}, Krieger ${d.soldiers.toFixed(1)}, viele Leute ${d.group.toFixed(1)}.`;
+  for (const t of ['dornenhecke', 'palisade', 'steinmauer']) if (have.has(t)) out[t] = `Alle Mauerstücke zusammen: Verteidigung +${d.hedge.toFixed(1)} (höchstens 7). ${defLine}`;
+  if (have.has('feuerstelle')) out.feuerstelle = `Brennt nachts: Wärme, Licht und Verteidigung +3. ${defLine}`;
+  if (have.has('wache')) out.wache = `Wachen auf Streife: Verteidigung +${d.guards}, mehr Sicherheit. ${defLine}`;
+  if (have.has('kaserne')) out.kaserne = `${N.soldiers(s).length} Krieger, Kampfkraft am Lager ${d.soldiers.toFixed(1)}. ${defLine}`;
+  if (have.has('bootssteg')) out.bootssteg = 'Fischen bis 14 Felder um den Steg bringt 60 % mehr.';
+  if (have.has('gesandtenhaus')) out.gesandtenhaus = 'Beziehung zu allen bekannten Völkern +1 pro Tag. Handelsabkommen und Bündnisse möglich.';
+  if (have.has('kornspeicher')) out.kornspeicher = 'Getreide und Mehl verderben 40 % langsamer.';
+  return out;
 }

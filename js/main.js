@@ -456,6 +456,21 @@ function showTile(t) {
       const wk = app.info.people.filter((p) => p.act && p.act.includes(def.name));
       extra += `<div class="grow">${bld.a ? '🔥 arbeitet gerade' : 'steht still'}${wk.length ? ' · ' + wk.map((p) => esc(p.name)).join(', ') : ''} · Arbeit: ${esc(app.data.jobs[def.job ?? 'handwerk']?.name ?? '')}</div>`;
     } else if (def.job) extra += `<div class="grow">Arbeit: ${esc(app.data.jobs[def.job]?.name ?? def.job)}${def.workers ? ` · ${def.workers} Plätze` : ''}</div>`;
+    if (bld.done && app.info.fx?.[bld.type]) extra += `<div class="fx">⚡ ${esc(app.info.fx[bld.type])}</div>`;
+    if (bld.done && def.prod && def.prod.length > 1) {
+      const label = (r) => r.name ?? Object.keys(r.out).map((x) => app.data.resources[x]?.name ?? x).join(', ');
+      extra += `<div class="modes"><span class="hint">Herstellung:</span><button data-mode="auto" class="${bld.m == null ? 'on' : ''}">⚙ Selbstständig</button>${def.prod.map((r, k) => `<button data-mode="${k}" class="${bld.m === k ? 'on' : ''}">${Object.keys(r.out).map(resIcon).join('')} ${esc(label(r))}</button>`).join('')}</div>`;
+    }
+    if (bld.done && (def.job || def.prod)) {
+      const job = def.job ?? 'handwerk';
+      const ppl = app.info.people.filter((p) => p.status === 'member' && (p.post === bld.id || p.tid === bld.id));
+      const fixed = ppl.filter((p) => p.post === bld.id).length;
+      extra += `<div class="modes"><span class="hint">Besetzung:</span><button data-staff="auto" class="${bld.sf ? '' : 'on'}">Selbstständig</button><button data-staff="fest" class="${bld.sf ? 'on' : ''}">Nur fest Eingeteilte</button><button data-assign="1">＋ Person einteilen</button>${fixed ? '<button data-assign="-1">− abziehen</button>' : ''}</div>
+        <div class="grow">${ppl.length ? ppl.map((p) => `${p.post === bld.id ? '📌 ' : ''}${esc(p.name)}`).join(', ') : 'Gerade arbeitet hier niemand'}${fixed ? ` · ${fixed} fest eingeteilt` : ''} · ${esc(app.data.jobs[job]?.name ?? job)}</div>`;
+    }
+    if (bld.done && bld.type === 'kaserne' && app.buildings.some((b) => b.type === 'waffenschmiede' && b.done)) {
+      extra += `<div class="modes"><span class="hint">Ausrüstung:</span><button data-arms="" class="${app.info.armsPref ? '' : 'on'}">⚙ Selbstständig</button><button data-arms="waffen" class="${app.info.armsPref === 'waffen' ? 'on' : ''}">🏹 mehr Waffen</button><button data-arms="schilde" class="${app.info.armsPref === 'schilde' ? 'on' : ''}">🛡️ mehr Schilde</button></div>`;
+    }
     if (def.beds) extra += `<div class="grow">${def.beds} Schlafplätze</div>`;
     if (def.storage) extra += `<div class="grow">Lager: ${Object.entries(def.storage).map(([x, v]) => `+${v} ${resIcon(x)}`).join(' ')}</div>`;
     let fest = '';
@@ -488,6 +503,11 @@ function showTile(t) {
     </dl>
     <div class="actions" id="tile-actions"></div>`;
   el.querySelector('[data-ovn]')?.addEventListener('click', () => openOverview('nachbarn'));
+  const again = () => setTimeout(() => showTile(t), 350);
+  el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { sendCmd({ type: 'setMode', id: bld.id, mode: b.dataset.mode }); again(); }));
+  el.querySelectorAll('[data-staff]').forEach((b) => b.addEventListener('click', () => { sendCmd({ type: 'staff', id: bld.id, mode: b.dataset.staff }); again(); }));
+  el.querySelectorAll('[data-assign]').forEach((b) => b.addEventListener('click', () => { sendCmd({ type: 'assign', id: bld.id, n: +b.dataset.assign }); again(); }));
+  el.querySelectorAll('[data-arms]').forEach((b) => b.addEventListener('click', () => { sendCmd({ type: 'armsPref', pref: b.dataset.arms }); again(); }));
   el.querySelector('[data-cancel]')?.addEventListener('click', (e) => sendCmd({ type: 'cancelBuild', id: +e.currentTarget.dataset.cancel }));
   el.querySelector('[data-fest]')?.addEventListener('click', () => { sendCmd({ type: 'fest' }); setTimeout(() => showTile(t), 300); });
   el.querySelector('[data-exp]')?.addEventListener('click', () => { sendCmd({ type: 'expedition' }); setTimeout(() => showTile(t), 400); });

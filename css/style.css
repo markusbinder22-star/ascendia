@@ -327,3 +327,9 @@ table.goods th:first-child, table.goods td:first-child { text-align: left; }
 .nation .actions button, .offers button { font-size: 12px; padding: 4px 9px; }
 .offers { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
 .warnline { color: var(--bad); font-weight: 600; }
+
+/* Werkstatt-Modus, Besetzung, Wirkung */
+.fx { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(120, 190, 110, 0.12); border: 1px solid rgba(120, 190, 110, 0.35); font-size: 12.5px; line-height: 1.4; }
+.modes { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 6px 0; }
+.modes button { font-size: 12px; padding: 3px 8px; }
+.modes button.on { background: var(--accent); color: #1a1410; border-color: var(--accent); font-weight: 600; }

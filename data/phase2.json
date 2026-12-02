@@ -17,7 +17,7 @@
     "medizin": { "name": "Heiltrank", "icon": "🍵", "hint": "Vom Heiler: Kranke werden schneller gesund" }
   },
   "jobs": {
-    "erkunden": { "name": "Erkunden", "desc": "Zieht los ins Unbekannte und lüftet den Nebel: neues Land, Wild, Rohstoffe und später Nachbarvölker.", "stage": "sippe" },
+    "erkunden": { "name": "Späher (Erkunden)", "desc": "Zieht los ins Unbekannte und lüftet den Nebel: neues Land, Wild, Rohstoffe und später Nachbarvölker.", "stage": "sippe" },
     "feld": { "name": "Feldarbeit", "desc": "Sät, pflegt und erntet Felder und Gärten.", "req": "ackerbau" },
     "handwerk": { "name": "Handwerk", "desc": "Arbeitet in Werkstätten (Mühle, Bäckerei, Töpferei …), wo gerade etwas gebraucht wird.", "stage": "stamm" },
     "kraeuter": { "name": "Kräuter suchen", "desc": "Sammelt Heilkräuter in Wald und Wiese.", "stage": "stamm" },

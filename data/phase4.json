@@ -1,39 +1,261 @@
 {
   "_info": "Spieldaten Phase 4 (Nachbarn): Computer-Völker, Handel, Diplomatie, Krieg in Echtzeit.",
   "jobs": {
-    "krieger": { "name": "Krieger", "desc": "Übt mit Speer und Schild in der Kaserne und verteidigt das Land. Bekommt Lohn aus der Staatskasse.", "req": "bronzeguss" }
+    "krieger": {
+      "name": "Krieger (Militär)",
+      "desc": "Übt mit Speer und Schild in der Kaserne und verteidigt das Land. Bekommt Lohn aus der Staatskasse.",
+      "req": "bronzeguss"
+    }
   },
   "buildings": {
+    "waffenschmiede": {
+      "name": "Waffenschmiede",
+      "cat": "handwerk",
+      "stage": "dorf",
+      "req": "werkzeug",
+      "desc": "Schmiedet Jagdspeere, Bögen und Schilde. Selbstständig wird hergestellt, was gerade gebraucht wird, oder du wählst ein Produkt. Waffen machen die Jagd erfolgreicher und das Dorf wehrhafter.",
+      "cost": {
+        "holz": 14,
+        "stein": 12,
+        "werkzeug": 2
+      },
+      "work": 12,
+      "max": 2,
+      "workers": 2,
+      "prod": [
+        {
+          "in": {
+            "holz": 2,
+            "stein": 1
+          },
+          "out": {
+            "waffen": 2
+          },
+          "h": 4,
+          "name": "Jagdspeere und Bögen"
+        },
+        {
+          "in": {
+            "holz": 2,
+            "leder": 1
+          },
+          "out": {
+            "schilde": 2
+          },
+          "h": 4,
+          "name": "Schilde"
+        }
+      ]
+    },
     "kaserne": {
-      "name": "Kaserne", "cat": "versorgung", "req": "bronzeguss",
+      "name": "Kaserne",
+      "cat": "versorgung",
+      "req": "bronzeguss",
       "desc": "Übungsplatz mit Waffenkammer für 8 Krieger. Sie verteidigen das Lager und können Nachbarn angreifen. Lohn aus der Staatskasse.",
-      "cost": { "bretter": 20, "stein": 16, "werkzeug": 6 }, "work": 20, "max": 3, "job": "krieger", "workers": 8
+      "cost": {
+        "bretter": 20,
+        "stein": 16,
+        "werkzeug": 6
+      },
+      "work": 20,
+      "max": 3,
+      "job": "krieger",
+      "workers": 8
     },
     "gesandtenhaus": {
-      "name": "Gesandtenhaus", "cat": "gemeinschaft", "req": "diplomatie",
+      "name": "Gesandtenhaus",
+      "cat": "gemeinschaft",
+      "req": "diplomatie",
       "desc": "Hier wohnen Boten und Gäste fremder Völker. Bessere Beziehungen (+1 pro Tag zu allen bekannten Völkern), Handelsabkommen und Bündnisse werden möglich.",
-      "cost": { "bretter": 18, "stein": 12, "stoff": 6, "keramik": 4 }, "work": 18, "max": 1
+      "cost": {
+        "bretter": 18,
+        "stein": 12,
+        "stoff": 6,
+        "keramik": 4
+      },
+      "work": 18,
+      "max": 1
     }
   },
   "research": {
-    "bronzeguss": { "name": "Bronzeguss", "cost": 300, "needs": ["mathematik"], "desc": "Kupfer und Zinn werden zu harter Bronze: Waffen und bessere Werkzeuge.", "unlocks": "Kaserne, Krieger" },
-    "diplomatie": { "name": "Diplomatie", "cost": 260, "needs": ["schrift", "recht"], "desc": "Boten, Verträge und Siegel: geregelte Beziehungen zu anderen Völkern.", "unlocks": "Gesandtenhaus, Handelsabkommen, Bündnisse" },
-    "kartografie": { "name": "Kartografie", "cost": 240, "needs": ["mathematik"], "desc": "Karten von Küsten und Wegen: Kundschafter sehen weiter, Schiffe fahren schneller.", "unlocks": "Weitsicht beim Erkunden, schnellere Erkundungsfahrten" }
+    "bronzeguss": {
+      "name": "Bronzeguss",
+      "cost": 300,
+      "needs": [
+        "mathematik"
+      ],
+      "desc": "Kupfer und Zinn werden zu harter Bronze: Waffen und bessere Werkzeuge.",
+      "unlocks": "Kaserne, Krieger"
+    },
+    "diplomatie": {
+      "name": "Diplomatie",
+      "cost": 260,
+      "needs": [
+        "schrift",
+        "recht"
+      ],
+      "desc": "Boten, Verträge und Siegel: geregelte Beziehungen zu anderen Völkern.",
+      "unlocks": "Gesandtenhaus, Handelsabkommen, Bündnisse"
+    },
+    "kartografie": {
+      "name": "Kartografie",
+      "cost": 240,
+      "needs": [
+        "mathematik"
+      ],
+      "desc": "Karten von Küsten und Wegen: Kundschafter sehen weiter, Schiffe fahren schneller.",
+      "unlocks": "Weitsicht beim Erkunden, schnellere Erkundungsfahrten"
+    }
   },
   "nations": {
     "_info": "Computer-Völker. personality: friendly | neutral | proud | aggressive. Sie leben in eigenen Dörfern auf der Karte.",
     "names": [
-      { "name": "Flussvolk", "nom": "das Flussvolk", "acc": "das Flussvolk", "dat": "dem Flussvolk", "von": "vom Flussvolk", "pl": false, "adj": "flussvölkisch", "color": "#3a7ab8", "personality": "friendly", "likes": ["stoff", "keramik"], "has": ["nahrung", "fasern", "getreide"] },
-      { "name": "Talvolk", "nom": "das Talvolk", "acc": "das Talvolk", "dat": "dem Talvolk", "von": "vom Talvolk", "pl": false, "adj": "talvölkisch", "color": "#c08a2a", "personality": "neutral", "likes": ["werkzeug", "bier"], "has": ["holz", "felle", "kraeuter"] },
-      { "name": "Bergclan", "nom": "der Bergclan", "acc": "den Bergclan", "dat": "dem Bergclan", "von": "vom Bergclan", "pl": false, "adj": "bergclanisch", "color": "#9a3a3a", "personality": "aggressive", "likes": ["nahrung", "brot"], "has": ["stein", "werkzeug", "lehm"] },
-      { "name": "Küstenleute", "nom": "die Küstenleute", "acc": "die Küstenleute", "dat": "den Küstenleuten", "von": "von den Küstenleuten", "pl": true, "adj": "küstenländisch", "color": "#2a9a8a", "personality": "proud", "likes": ["holz", "bretter"], "has": ["nahrung", "felle", "stoff"] },
-      { "name": "Waldmark", "nom": "die Waldmark", "acc": "die Waldmark", "dat": "der Waldmark", "von": "von der Waldmark", "pl": false, "adj": "waldmärkisch", "color": "#4a7a2a", "personality": "neutral", "likes": ["keramik", "kleidung"], "has": ["holz", "kraeuter", "leder"] }
+      {
+        "name": "Flussvolk",
+        "nom": "das Flussvolk",
+        "acc": "das Flussvolk",
+        "dat": "dem Flussvolk",
+        "von": "vom Flussvolk",
+        "pl": false,
+        "adj": "flussvölkisch",
+        "color": "#3a7ab8",
+        "personality": "friendly",
+        "likes": [
+          "stoff",
+          "keramik"
+        ],
+        "has": [
+          "nahrung",
+          "fasern",
+          "getreide"
+        ]
+      },
+      {
+        "name": "Talvolk",
+        "nom": "das Talvolk",
+        "acc": "das Talvolk",
+        "dat": "dem Talvolk",
+        "von": "vom Talvolk",
+        "pl": false,
+        "adj": "talvölkisch",
+        "color": "#c08a2a",
+        "personality": "neutral",
+        "likes": [
+          "werkzeug",
+          "bier"
+        ],
+        "has": [
+          "holz",
+          "felle",
+          "kraeuter"
+        ]
+      },
+      {
+        "name": "Bergclan",
+        "nom": "der Bergclan",
+        "acc": "den Bergclan",
+        "dat": "dem Bergclan",
+        "von": "vom Bergclan",
+        "pl": false,
+        "adj": "bergclanisch",
+        "color": "#9a3a3a",
+        "personality": "aggressive",
+        "likes": [
+          "nahrung",
+          "brot"
+        ],
+        "has": [
+          "stein",
+          "werkzeug",
+          "lehm"
+        ]
+      },
+      {
+        "name": "Küstenleute",
+        "nom": "die Küstenleute",
+        "acc": "die Küstenleute",
+        "dat": "den Küstenleuten",
+        "von": "von den Küstenleuten",
+        "pl": true,
+        "adj": "küstenländisch",
+        "color": "#2a9a8a",
+        "personality": "proud",
+        "likes": [
+          "holz",
+          "bretter"
+        ],
+        "has": [
+          "nahrung",
+          "felle",
+          "stoff"
+        ]
+      },
+      {
+        "name": "Waldmark",
+        "nom": "die Waldmark",
+        "acc": "die Waldmark",
+        "dat": "der Waldmark",
+        "von": "von der Waldmark",
+        "pl": false,
+        "adj": "waldmärkisch",
+        "color": "#4a7a2a",
+        "personality": "neutral",
+        "likes": [
+          "keramik",
+          "kleidung"
+        ],
+        "has": [
+          "holz",
+          "kraeuter",
+          "leder"
+        ]
+      }
     ],
-    "count": { "klein": 3, "mittel": 4, "gross": 5 },
+    "count": {
+      "klein": 3,
+      "mittel": 4,
+      "gross": 5
+    },
     "minDist": 30,
-    "attitudeBase": { "friendly": 25, "neutral": 5, "proud": -5, "aggressive": -20 },
-    "warChance": { "friendly": 0, "neutral": 0.01, "proud": 0.02, "aggressive": 0.05 },
+    "attitudeBase": {
+      "friendly": 25,
+      "neutral": 5,
+      "proud": -5,
+      "aggressive": -20
+    },
+    "warChance": {
+      "friendly": 0,
+      "neutral": 0.01,
+      "proud": 0.02,
+      "aggressive": 0.05
+    },
     "soldierPower": 1.6,
     "soldierWagePerHour": 0.12
+  },
+  "resources": {
+    "waffen": {
+      "name": "Jagdwaffen",
+      "icon": "🏹",
+      "base": 40,
+      "hint": "Speere und Bögen: bessere Jagd und Verteidigung. Nutzen sich ab"
+    },
+    "schilde": {
+      "name": "Schilde",
+      "icon": "🛡️",
+      "base": 30,
+      "hint": "Schützen Wachen und Krieger, stärken die Verteidigung"
+    }
+  },
+  "weapons": {
+    "_info": "Wirkung von Waffen und Schilden auf Vorrat",
+    "huntMax": 0.4,
+    "meatMax": 0.2,
+    "defPerWeapon": 0.25,
+    "defMax": 5,
+    "defPerShield": 0.3,
+    "armorMax": 4,
+    "soldierWeapon": 0.25,
+    "soldierShield": 0.2,
+    "wearPerHunt": 0.15
   }
 }
