@@ -136,7 +136,7 @@ function onWorkerMessage(e) {
       if (m.fog) { app.renderer.applyFog(m.fog); app.miniDirty = true; if (app.provOn) app.provDirty = true; }
       if (app.provDirty && performance.now() - (app.provAt ?? 0) > 3000) { app.provDirty = false; refreshProvinces(); }
       if (app.miniDirty && performance.now() - (app.miniAt ?? 0) > 1500) { app.miniDirty = false; app.miniAt = performance.now(); app.mini = drawMinimap($('minimap'), app.world, app.biomes); }
-      for (const ev of m.events) if (ev.k === 'wave') app.renderer.startWave(ev.x, ev.y);
+      for (const ev of m.events) { if (ev.k === 'wave') app.renderer.startWave(ev.x, ev.y); else if (ev.k === 'launch') app.renderer.launchRocket?.(ev.x, ev.y); }
       if (m.buildings) { app.buildings = m.buildings; app.renderer.setBuildings(m.buildings); app.renderer._placeGhost(); }
       if (m.info) applyInfo(m.info);
       for (const ev of m.events) onGameEvent(ev);
@@ -411,7 +411,7 @@ function updateHud() {
   $('ui-season').title = `Tag ${m.time.day + 1} von ${DAYS_PER_YEAR}`;
   const h = m.time.hour ?? 8;
   $('ui-clock').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 6) * 10).padStart(2, '0')}`;
-  if (app.info) app.renderer.setEnvironment(h, m.time.day % DAYS_PER_YEAR, app.info.weather);
+  if (app.info) app.renderer.setEnvironment(h, m.time.day % DAYS_PER_YEAR, app.info.weather, app.info.env?.smog ?? 0);
 }
 
 function showHud(on) {
@@ -639,7 +639,7 @@ function applyInfo(info) {
   renderPeople(false);
   renderAttractChip();
   if (!$('attract-pop').hidden) renderAttract();
-  const village = ['stamm', 'dorf', 'stadt', 'land'].includes(app.meta?.stage);
+  const village = VSTAGES.includes(app.meta?.stage);
   $('btn-sat').hidden = !village;
   $('btn-overview').hidden = !village;
   $('btn-money').hidden = !info.econ;
@@ -694,7 +694,7 @@ function lockHow(type) {
       const how = COUNT_HOW[r] ? ` <span class="hint">(${esc(COUNT_HOW[r])})</span>` : '';
       return `<div class="lockrow">${have >= n ? '✓' : '○'} ${esc(app.data.counterNames?.[r] ?? r)}: <b>${have} / ${n}</b>${how}<div class="bar"><i style="width:${Math.round(have / n * 100)}%"></i></div></div>`;
     }).join('');
-    const order = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land'];
+    const order = ALLSTAGES;
     const st = t.stage && order.indexOf(app.meta?.stage) < order.indexOf(t.stage) ? ` Ab Stufe ${esc({ stamm: 'Stamm', dorf: 'Dorf', stadt: 'Stadt', land: 'Land', sippe: 'Sippe' }[t.stage] ?? t.stage)}.` : '';
     return `<div class="lockhow">Entdeckung durch Tun – kommt von selbst, sobald eure Leute genug davon gemacht haben:${st}${rows}</div>`;
   }
@@ -774,13 +774,15 @@ function renderPeople(force) {
   else if (st === 'sippe') prog = i.members < i.stammNeed ? `Sippe: ${i.members} von ${i.stammNeed} Menschen für einen Stamm.` : `Stamm in ${Math.max(0, i.stammDaysNeed - i.stammDays)} Tagen, wenn alle gut versorgt bleiben.`;
   else if (i.next) {
     const miss = i.next.filter((r) => !r.ok);
-    prog = `${{ stamm: 'Zum Dorf', dorf: 'Zur Stadt', stadt: 'Zum Land' }[st] ?? 'Weiter'}: ${miss.length ? 'noch ' + miss.map((r) => r.label + (r.have ? ` (${r.have})` : '')).join(', ') : 'fast geschafft'} · <a href="#" id="lnk-next">Details</a>`;
-  } else if (st === 'land') prog = `Land erreicht!${i.war?.length ? ` ⚔ Krieg mit ${i.war.join(', ')}` : ''} · <a href="#" id="lnk-land">Provinzen & Gesetze</a>`;
+    prog = `${{ stamm: 'Zum Dorf', dorf: 'Zur Stadt', stadt: 'Zum Land', land: 'Zum Imperium', imperium: 'Zur planetaren Zivilisation' }[st] ?? 'Weiter'}: ${miss.length ? 'noch ' + miss.map((r) => r.label + (r.have ? ` (${r.have})` : '')).join(', ') : 'fast geschafft'} · <a href="#" id="lnk-next">Details</a>`;
+  } else if (st === 'planetar' || st === 'superintelligenz') prog = `${st === 'planetar' ? 'Planetare Zivilisation' : 'Superintelligenz erreicht!'} · <a href="#" id="lnk-fut">Zukunft: Raumfahrt & KI</a>`;
+  else if (st === 'land') prog = `Land erreicht!${i.war?.length ? ` ⚔ Krieg mit ${i.war.join(', ')}` : ''} · <a href="#" id="lnk-land">Provinzen & Gesetze</a>`;
   else if (st === 'dorf') prog = 'Dorf erreicht. Die Stadt folgt im nächsten Update.';
   if ($('stage-progress').innerHTML !== prog) {
     $('stage-progress').innerHTML = prog;
     $('lnk-next')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('ziel'); });
     $('lnk-land')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('land'); });
+    $('lnk-fut')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('zukunft'); });
   }
 }
 
@@ -814,7 +816,7 @@ function renderAttract() {
     return `<div class="arow"><span>${l}</span><div class="bar"><i class="${v < 7 ? 'low' : v < 13 ? 'mid' : ''}" style="width:${v * 5}%"></i></div><span class="v">${Math.round(v)}/20</span></div>`;
   }).join('');
   $('attract-pop').innerHTML = `<h3>Attraktivität: ${a.total} von 100</h3>${rows}
-    ${['stamm', 'dorf', 'stadt', 'land'].includes(app.meta?.stage) ? `<p class="hint">${{ stamm: 'Jetzt kommen ganze Familien.', dorf: 'Jetzt kommen Handwerker, wenn es Werkstätten gibt.', stadt: 'Jetzt kommen Händler und Gelehrte.', land: 'Jetzt kommen Familien, Händler und Handwerker.' }[app.meta.stage]}</p>` : ''}
+    ${VSTAGES.includes(app.meta?.stage) ? `<p class="hint">${{ stamm: 'Jetzt kommen ganze Familien.', dorf: 'Jetzt kommen Handwerker, wenn es Werkstätten gibt.', stadt: 'Jetzt kommen Händler und Gelehrte.', land: 'Jetzt kommen Familien, Händler und Handwerker.', imperium: 'Jetzt kommen Fabrikarbeiter, Ingenieure und Gelehrte.', planetar: 'Jetzt kommen Fachleute aus aller Welt.', superintelligenz: 'Alle wollen hierher.' }[app.meta.stage]}</p>` : ''}
     <p class="hint">Ab ${app.info.minAttract} kommen Wanderer vorbei. Sie bleiben nur, wenn genug Nahrung für alle für 3 Tage da ist${'.'}</p>`;
 }
 
@@ -844,7 +846,7 @@ function renderBuildMenu() {
   const B = app.data.buildings, R = app.data.resources;
   const stock = app.info?.stock ?? {};
   const gl = gameLike();
-  const village = ['stamm', 'dorf', 'stadt', 'land'].includes(gl.stage);
+  const village = VSTAGES.includes(gl.stage);
   let types = Object.keys(B).filter((k) => B[k].buildable !== false && !k.includes(':'));
   // Gebäude späterer Stufen erst zeigen, wenn die Stufe davor erreicht ist
   types = types.filter((k) => (!B[k].stage && !B[k].req) || village);
@@ -914,6 +916,9 @@ function ghostError(x, y) {
 }
 
 // ---------- Überblick ----------
+const ALLSTAGES = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land', 'imperium', 'planetar', 'superintelligenz'];
+const VSTAGES = ALLSTAGES.slice(2);
+const RSTAGES = ALLSTAGES.slice(3);
 let ovTab = 'ziel';
 function openOverview(tab) {
   if (tab) ovTab = tab;
@@ -921,9 +926,12 @@ function openOverview(tab) {
   const hasEcon = !!app.data.economy;
   document.querySelector('.ov-tabs [data-ov=wirtschaft]').hidden = !hasEcon;
   document.querySelector('.ov-tabs [data-ov=gesellschaft]').hidden = !hasEcon;
-  const si = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land'].indexOf(app.meta?.stage);
+  const si = ALLSTAGES.indexOf(app.meta?.stage);
   document.querySelector('.ov-tabs [data-ov=nachbarn]').hidden = !app.data.nations || (si < 3 && !app.info?.nat?.some(Boolean));
   document.querySelector('.ov-tabs [data-ov=land]').hidden = !app.data.provinces || si < 4;
+  document.querySelector('.ov-tabs [data-ov=imperium]').hidden = !app.data.industry || si < 5;
+  document.querySelector('.ov-tabs [data-ov=zukunft]').hidden = !app.data.endgame || (si < 6 && !app.info?.techs?.computer);
+  if (document.querySelector(`.ov-tabs [data-ov=${ovTab}]`)?.hidden) { ovTab = 'ziel'; document.querySelectorAll('.ov-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.ov === ovTab)); }
   $('overview').hidden = false;
   $('sat-pop').hidden = true; $('attract-pop').hidden = true;
   renderOverview();
@@ -935,14 +943,16 @@ async function renderOverview() {
   const body = $('ov-body');
   let html = '';
   if (ovTab === 'ziel') {
-    const nextName = { stamm: 'Dorf', dorf: 'Stadt', stadt: 'Land' }[d.stage];
+    const nextName = { stamm: 'Dorf', dorf: 'Stadt', stadt: 'Land', land: 'Imperium', imperium: 'Planetare Zivilisation' }[d.stage];
     if (d.next) {
       html += `<p>Nächste Stufe: <b>${nextName}</b>. Das braucht ihr:</p><ul class="reqs">${d.next.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span>${esc(r.label)}${r.have ? ` <span class="hint">(jetzt ${esc(r.have)})</span>` : ''}</li>`).join('')}</ul>`;
       html += d.stage === 'stamm'
         ? '<p class="hint">Tipp: Viel Nahrung sammeln führt zur Entdeckung des Ackerbaus. Dann Felder im Frühling anlegen und Leuten „Feldarbeit“ geben. Ernte ist nach gut einem Monat. Einen Versammlungsplatz bauen.</p>'
         : d.stage === 'dorf' ? '<p class="hint">Tipp: Eine Schreibstube bauen und Leute auf „Schreiben & Forschen“ setzen. Mit Wissen Schrift und Münzgeld erforschen, dann Marktplatz und Schule bauen.</p>'
+        : d.stage === 'land' ? '<p class="hint">Tipp: Bronzeguss → Eisenverhüttung erforschen, dann Erzmine und Kohlemine (nahe Hügeln/Bergen) und Hochofen bauen. Danach Dampfmaschine (Fabrik) und Bankwesen (Zentralbank). Weitere Provinzen über Außenposten oder Vasallen (Überblick → Land).</p>'
+        : d.stage === 'imperium' ? '<p class="hint">Tipp: Elektrizität → Transistor → Computer → Internet. Strom kommt aus dem Kohlekraftwerk (später Solarpark). Rechenzentren brauchen Chips aus der Chipfabrik, und dort arbeiten nur gut Gebildete: Druckerei und Universität bauen. Mehr Provinzen: Überblick → Land, Kolonien über den Hafen mit Navigation.</p>'
         : '<p class="hint">Tipp: Verwaltung erforschen und ein Rathaus bauen. Einen Verbündeten gewinnt ihr über Diplomatie (Gesandtenhaus, Handelsabkommen, dann Bündnis) oder einen Vasallen durch einen Sieg mit euren Kriegern (Kaserne). Überblick → Nachbarn.</p>';
-    } else html += `<p>${d.stage === 'land' ? 'Ihr seid ein Land. Die nächste Phase (Imperium & Industrie) kommt mit einem späteren Update. Baut euer Land aus: Provinzen, Gesetze, Haushalt.' : 'Ab dem Stamm siehst du hier, was für die nächste Stufe fehlt.'}</p>`;
+    } else html += `<p>${d.stage === 'planetar' ? 'Ihr seid eine planetare Zivilisation. Das letzte Ziel ist die Superintelligenz: KI-Labor, Rechenzentren, Orbitalserver, und vor allem genug Sicherheitsforschung. Alles dazu unter <b>Zukunft</b>.' : d.stage === 'superintelligenz' ? 'Ihr habt das Spiel gewonnen: Eure Superintelligenz teilt eure Werte. Ihr könnt weiterspielen und eure Welt ausbauen.' : 'Ab dem Stamm siehst du hier, was für die nächste Stufe fehlt.'}</p>`;
     html += `<div class="kpis"><div class="kpi"><b>${app.info.members}</b><span>Menschen</span></div><div class="kpi"><b>${app.info.sat?.total ?? '–'}</b><span>Zufriedenheit</span></div><div class="kpi"><b>${app.info.foodDays}</b><span>Tage Nahrung</span></div><div class="kpi"><b>${d.harvests}</b><span>Ernten</span></div><div class="kpi"><b>${d.stats?.joined ?? 0}</b><span>zugezogen</span></div><div class="kpi"><b>${d.stats?.died ?? 0}</b><span>gestorben</span></div></div>`;
   } else if (ovTab === 'wissen') {
     html += '<h3>Entdeckungen <span class="hint">(durch Tun: wer oft etwas macht, entdeckt Neues)</span></h3><div class="ov-grid">';
@@ -956,9 +966,9 @@ async function renderOverview() {
         <div>${esc(t.desc)}</div><div class="un">Neu: ${esc(t.unlocks)}</div>
         ${t.done ? '' : `<div class="bar"><i style="width:${Math.round(t.prog / t.cost * 100)}%"></i></div>`}
         ${!t.avail ? `<div class="hint">Braucht: ${esc(t.needs.join(', '))}</div>` : ''}
-        ${!t.done && t.avail && !t.cur && ['dorf', 'stadt', 'land'].includes(d.stage) ? `<button data-research="${t.key}">Erforschen</button>` : t.cur ? '<div class="hint">▶ wird erforscht</div>' : ''}</div>`).join('');
+        ${!t.done && t.avail && !t.cur && RSTAGES.includes(d.stage) ? `<button data-research="${t.key}">Erforschen</button>` : t.cur ? '<div class="hint">▶ wird erforscht</div>' : ''}</div>`).join('');
       html += '</div>';
-      if (!['dorf', 'stadt', 'land'].includes(d.stage)) html += '<p class="hint">Forschung beginnt mit dem Dorf (Schreibstube).</p>';
+      if (!RSTAGES.includes(d.stage)) html += '<p class="hint">Forschung beginnt mit dem Dorf (Schreibstube).</p>';
     }
   } else if (ovTab === 'wirtschaft') {
     const e = d.econ;
@@ -985,8 +995,11 @@ async function renderOverview() {
   }
   else if (ovTab === 'nachbarn') html += nachbarnHtml(d);
   else if (ovTab === 'land') html += landHtml(d);
+  else if (ovTab === 'imperium') html += impHtml(d.imp, d);
+  else if (ovTab === 'zukunft') html += futHtml(d.fut);
   body.innerHTML = html;
   bindNationUi(body);
+  bindFutureUi(body);
   body.querySelectorAll('[data-research]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'research', tech: b.dataset.research }); setTimeout(renderOverview, 200); }; });
   const tax = $('in-tax');
   if (tax) {
@@ -1040,7 +1053,7 @@ function onGameEvent(ev) {
     case 'built': logEvent(ev.text, 'good'); toast(ev.text); if (app.selTile) showTile(app.selTile); if (app.provOn) refreshProvinces(); break;
     case 'stage': {
       logEvent(ev.text, 'good');
-      $('stage-title').textContent = { stamm: 'Ein Stamm ist entstanden', dorf: 'Ein Dorf ist entstanden', stadt: 'Eine Stadt ist entstanden', sippe: 'Eine Sippe entsteht', land: 'Ein Land ist entstanden' }[ev.stage] ?? 'Neue Stufe';
+      $('stage-title').textContent = { stamm: 'Ein Stamm ist entstanden', dorf: 'Ein Dorf ist entstanden', stadt: 'Eine Stadt ist entstanden', sippe: 'Eine Sippe entsteht', land: 'Ein Land ist entstanden', imperium: 'Ein Imperium ist entstanden', planetar: 'Eine planetare Zivilisation', superintelligenz: 'Superintelligenz' }[ev.stage] ?? 'Neue Stufe';
       $('stage-text').textContent = ev.text;
       $('stagebox').hidden = false;
       setSpeed(0);
@@ -1048,6 +1061,17 @@ function onGameEvent(ev) {
       break;
     }
     case 'wave': if (ev.text) logEvent(ev.text, 'good'); break;
+    case 'launch': logEvent(ev.text, 'good'); toast(ev.text); break;
+    case 'end': {
+      logEvent(ev.text, ev.win ? 'good' : 'bad');
+      $('stage-title').textContent = ev.win ? 'Gewonnen!' : 'Verloren';
+      $('stage-text').textContent = ev.text + (ev.win ? ' Ihr könnt weiterspielen.' : ' Ihr könnt trotzdem weiterspielen oder einen Spielstand laden.');
+      $('stagebox').hidden = false;
+      setSpeed(0);
+      saveCurrent('milestone', `${ev.win ? 'Sieg' : 'Niederlage'} – Jahr ${app.meta.time.year}`, null, true);
+      sendCmd({ type: 'continue' });
+      break;
+    }
     case 'autosave': saveCurrent('auto', `Autosave Jahr ${app.meta.time.year}, Tag ${(app.meta.time.day % DAYS_PER_YEAR) + 1}`, null, true); break;
     case 'yearEnd': if (app.meta.time.year % 3 === 0) maybeRemindExport(); break;
   }
@@ -1309,7 +1333,7 @@ function nationCard(n, N, d) {
 }
 
 // ---------- Land (Phase 5) ----------
-const BUD = { steuern: 'Steuern', provinzen: 'Provinzen', tribut: 'Tribut der Vasallen', handel: 'Handel und Zölle', lohn: 'Löhne (Bau, Schule, Heiler …)', sold: 'Sold der Krieger', gesetze: 'Kosten der Gesetze' };
+const BUD = { steuern: 'Steuern', provinzen: 'Provinzen', tribut: 'Tribut der Vasallen', handel: 'Handel und Zölle', lohn: 'Löhne (Bau, Schule, Heiler …)', sold: 'Sold der Krieger', gesetze: 'Kosten der Gesetze', zinsen: 'Zinsen auf Schulden', 'geld gedruckt': 'Gedrucktes Geld', weltmarkt: 'Weltmarkt' };
 function landHtml(d) {
   const L = d.land;
   if (!L) return '<p>Provinzen gibt es in dieser Version noch nicht.</p>';
@@ -1353,6 +1377,92 @@ function bindNationUi(body) {
     inp.onpointerdown = () => { app.ovAt = Date.now() + 60000; };
     inp.onpointerup = () => { app.ovAt = Date.now(); };
   });
+}
+// ---------- Imperium & Zukunft ----------
+function line(hist, key, color, max, W = 600, H = 60) {
+  if (!hist || hist.length < 2) return '';
+  const xs = (i) => (i / (hist.length - 1)) * W;
+  return `<polyline fill="none" stroke="${color}" stroke-width="2" points="${hist.map((h, i) => `${xs(i).toFixed(1)},${(H - 4 - Math.min(1, (h[key] ?? 0) / max) * (H - 8)).toFixed(1)}`).join(' ')}"/>`;
+}
+function bar2(v, cls = '') { return `<div class="bar"><i class="${cls}" style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`; }
+function impHtml(m, d) {
+  if (!m) return '<p>Diese Seite öffnet sich mit dem Imperium.</p>';
+  let html = '';
+  // Zentralbank
+  html += '<h3>🏛 Zentralbank</h3>';
+  if (!m.cb) html += `<p>${m.bank ? 'Die Zentralbank arbeitet, sobald es eine Geldwirtschaft (Marktplatz) gibt.' : 'Noch keine Zentralbank. Erforscht <b>Bankwesen</b> und baut sie. Dann steuert ihr Geldmenge und Leitzins.'}</p>`;
+  else {
+    const c = m.cb;
+    html += `<div class="kpis"><div class="kpi"><b class="${c.infl > 10 ? 'neg' : ''}">${c.infl.toFixed(1)} %</b><span>Inflation pro Jahr</span></div><div class="kpi"><b>${c.rate} %</b><span>Leitzins</span></div><div class="kpi"><b>×${c.level.toFixed(2)}</b><span>Preisniveau</span></div><div class="kpi"><b>🪙 ${m.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${c.press}</b><span>gedruckt (wirkt noch)</span></div></div>`;
+    if (c.hyper) html += '<p class="warn">⚠ Hyperinflation! Das Geld ist fast nichts mehr wert. Leitzins hoch, nichts mehr drucken, oder eine Währungsreform.</p>';
+    html += `<div class="taxrow"><span>Leitzins</span><input type="range" id="in-rate" min="0" max="15" step="0.5" value="${c.rate}"><b id="rate-v">${c.rate} %</b></div>
+      <div class="actions"><button data-cb="print" data-amt="50">🖨 50 Taler drucken</button><button data-cb="print" data-amt="200">🖨 200 Taler drucken</button><button data-cb="reform"${c.infl < 15 ? ' disabled title="erst ab 15 % Inflation"' : ''}>Währungsreform</button></div>
+      <p class="hint">Gedrucktes Geld füllt sofort die Staatskasse, treibt aber in den nächsten Tagen die Inflation. Ein hoher Leitzins bremst die Inflation, macht Schulden teurer und die Wirtschaft langsamer. Ein sehr niedriger Leitzins über lange Zeit bläht eine Blase auf, die platzen kann. Ziel: etwa 2 % Inflation.</p>`;
+    if (c.hist?.length > 1) html += `<svg class="spark" viewBox="0 0 600 60" preserveAspectRatio="none">${line(c.hist, 'i', '#e07a5a', Math.max(20, ...c.hist.map((h) => h.i)))}${line(c.hist, 'r', '#7fb0e0', 15)}</svg><p class="hint" style="margin-top:-6px"><span style="color:#e07a5a">■</span> Inflation · <span style="color:#7fb0e0">■</span> Leitzins (letzte ${c.hist.length} Tage)</p>`;
+  }
+  // Weltmarkt
+  const w = m.wm;
+  html += '<h3>🚂 Weltmarkt</h3>';
+  if (!w.open) html += '<p>Der Weltmarkt öffnet mit einem <b>Bahnhof</b> (Forschung Eisenbahn) oder mit dem <b>Hafen</b> und der Forschung Navigation.</p>';
+  else if (!d.econ) html += '<p>Handel braucht Geld: erst Marktplatz und Münzgeld.</p>';
+  else {
+    html += `<p>Heute ${w.trades} von ${w.max} Ladungen gehandelt · eine Ladung = ${w.lot} Stück · Spanne ${Math.round(w.margin * 100)} %${w.crisis ? ' · <b class="neg">Ölkrise: Öl und Treibstoff teuer!</b>' : ''}</p>`;
+    html += `<table class="goods"><tr><th>Gut</th><th>Vorrat</th><th>Inland</th><th>Weltpreis</th><th></th></tr>${w.goods.map((x) => {
+      const buy = (x.world * (1 + w.margin) * w.lot).toFixed(0), sell = (x.world * (1 - w.margin) * w.lot).toFixed(0);
+      const cheaper = x.world < x.home * 0.9, dearer = x.world > x.home * 1.1;
+      return `<tr><td>${resIcon(x.k)} ${esc(x.name)}</td><td>${x.stock}</td><td>${x.home.toFixed(2)}</td><td class="${dearer ? 'up' : cheaper ? 'down' : ''}">${x.world.toFixed(2)}</td><td class="nowrap"><button data-wm="buy" data-res="${x.k}" title="${w.lot} kaufen für ${buy} Taler"${w.trades >= w.max || m.treasury < +buy ? ' disabled' : ''}>Kaufen ${buy}</button> <button data-wm="sell" data-res="${x.k}" title="${w.lot} verkaufen für ${sell} Taler"${w.trades >= w.max || x.stock < w.lot ? ' disabled' : ''}>Verkaufen ${sell}</button></td></tr>`;
+    }).join('')}</table><p class="hint">Bezahlt wird aus der Staatskasse. Grün: im Ausland billiger als bei euch (gut zum Kaufen). Rot: im Ausland teurer (gut zum Verkaufen). Jeder Bahnhof erlaubt 6 Ladungen pro Tag, ein Hafen mit Navigation 3.</p>`;
+  }
+  // Umwelt
+  const e = m.env;
+  html += '<h3>🌍 Umwelt und Klima</h3>';
+  html += `<div class="kpis"><div class="kpi"><b>${e.co2}</b><span>CO₂ in der Luft</span></div><div class="kpi"><b class="${e.temp > 1.5 ? 'neg' : ''}">+${e.temp.toFixed(2)} °C</b><span>Erwärmung</span></div><div class="kpi"><b class="${e.smog > 0.4 ? 'neg' : ''}">${Math.round(e.smog * 100)} %</b><span>Smog</span></div><div class="kpi"><b>${e.trees}</b><span>Bäume</span></div><div class="kpi"><b>${e.foerster}</b><span>Förster</span></div></div>`;
+  if (e.hist?.length > 1) html += `<svg class="spark" viewBox="0 0 600 60" preserveAspectRatio="none">${line(e.hist, 'c', '#9a9a9a', Math.max(200, ...e.hist.map((h) => h.c)))}${line(e.hist, 'e', '#e07a5a', Math.max(10, ...e.hist.map((h) => h.e)))}</svg><p class="hint" style="margin-top:-6px"><span style="color:#9a9a9a">■</span> CO₂ gesamt · <span style="color:#e07a5a">■</span> Ausstoß pro Tag</p>`;
+  html += `<p class="hint">Hochofen, Fabrik, Kraftwerk, Köhlerei und Raffinerie stoßen CO₂ aus. Bäume binden es (Försterhaus pflanzt neue). Ab +1 °C kommen öfter Dürren und Stürme, Smog macht krank und senkt die Zufriedenheit. ${e.filter ? '✓ Filter aktiv: −40 % Ausstoß.' : 'Forschung <b>Umweltschutz</b> bringt Filter (−40 %), <b>Erneuerbare Energie</b> den Solarpark.'}</p>`;
+  // Energie & Kolonien
+  const en = m.energy;
+  html += `<h3>⚡ Strom und Kolonien</h3><div class="kpis"><div class="kpi"><b>${en.stock}</b><span>Strom auf Vorrat</span></div><div class="kpi"><b>${en.plants}</b><span>Kohlekraftwerke</span></div><div class="kpi"><b>${en.solar}</b><span>Solarparks</span></div><div class="kpi"><b>${en.fusion}</b><span>Fusionsreaktoren</span></div><div class="kpi"><b>${m.provinces}</b><span>Provinzen</span></div><div class="kpi"><b>${m.colonies}</b><span>Kolonien</span></div></div>`;
+  html += `<p class="hint">${m.navigation ? 'Kolonien sind Provinzen auf einer anderen Insel oder einem anderen Kontinent. Gründet sie wie Außenposten (Überblick → Land). Sie liefern Kolonialwaren 🌶️, die den Wohlstand heben.' : 'Mit der Forschung <b>Navigation</b> könnt ihr Kolonien in Übersee gründen. Sie bringen Kolonialwaren 🌶️.'}</p>`;
+  return html;
+}
+function futHtml(f) {
+  if (!f) return '<p>Die Zukunft beginnt mit dem Computer.</p>';
+  let html = '';
+  if (f.end) html += `<div class="endbox ${f.end.win ? 'win' : 'lose'}"><b>${f.end.win ? '🌟 Gewonnen' : '☠ Verloren'}</b><p>${esc(f.end.text)}</p></div>`;
+  html += `<h3>🧠 Superintelligenz</h3>
+    <div class="arow"><span>KI-Fortschritt</span>${bar2(f.prog)}<span class="v">${Math.floor(f.prog)} %</span></div>
+    <div class="arow"><span>Sicherheit (Alignment)</span>${bar2(f.align, f.align >= f.safe ? '' : f.align >= f.risky ? 'mid' : 'low')}<span class="v">${Math.floor(f.align)} %</span></div>
+    <div class="taxrow"><span>Anteil Sicherheitsforschung</span><input type="range" id="in-share" min="0" max="100" step="5" value="${f.share}"><b id="share-v">${f.share} %</b></div>
+    <p class="hint">${f.labs ? `${f.labs} KI-Labor${f.labs > 1 ? 'e' : ''}. ` : 'Noch kein KI-Labor (Forschung Maschinelles Lernen). '}Die Forscher im KI-Labor teilen ihre Zeit zwischen Fähigkeiten und Sicherheit. Mehr Sicherheit heißt langsamer, aber ab ${f.safe} % ist der Start sicher, unter ${f.risky} % fast immer tödlich. Läuft der Fortschritt der Sicherheit mehr als 25 Punkte davon, gibt es KI-Zwischenfälle.</p>`;
+  html += `<h3>🚀 Rechenleistung und Raumfahrt</h3><div class="kpis"><div class="kpi"><b>${f.compute}</b><span>Rechenleistung</span></div><div class="kpi"><b>${f.dc}</b><span>Rechenzentren laufen</span></div><div class="kpi"><b>${f.servers}</b><span>Orbitalserver</span></div><div class="kpi"><b>${f.flying ? `${f.flightLeft} h` : '–'}</b><span>Rakete unterwegs</span></div></div>`;
+  const cost = Object.entries(f.rocket).map(([k, v]) => amt(k, v)).join(' ');
+  html += `<div class="actions"><button data-fut="launch"${!f.pad || !f.srvTech || f.flying || f.end ? ' disabled' : ''}>🚀 Rakete mit Orbitalserver starten</button> <span class="hint">kostet ${cost}</span></div>
+    <p class="hint">${!f.pad ? 'Braucht einen Raumhafen (Forschung Raketen). ' : ''}${!f.srvTech ? 'Braucht die Forschung Weltraumserver. ' : ''}Rechenzentren brauchen 3 Strom pro Stunde. Jeder Orbitalserver bringt viel Rechenleistung, ganz ohne Strom von euch.</p>`;
+  html += '<h3>🏁 Wettrennen</h3>';
+  if (!f.rivalOn) html += `<p class="hint">${f.planetar ? 'Noch forscht kein anderes Volk an einer Superintelligenz.' : 'Ab der planetaren Zivilisation beginnt ein anderes Volk ebenfalls mit einer KI. Dann wird es ein Wettrennen.'}</p>`;
+  else {
+    html += `<div class="arow"><span>${esc(f.rivalName ?? 'Rivale')}</span>${bar2(f.rival, 'low')}<span class="v">${Math.floor(f.rival)} %</span></div>
+      <p class="hint">Erreicht der Rivale 100 %, startet er seine KI zuerst.${f.contained ? ' Einmal habt ihr sie schon eingedämmt, das geht nicht noch einmal.' : ' Mit Sicherheit ab 60 % und Fortschritt ab 40 % könnt ihr sie einmal eindämmen.'}</p>`;
+    if (f.treaties.length) html += `<p>KI-Abkommen mit: ${f.treaties.map(esc).join(', ')}</p>`;
+    if (f.treatyCands.length) html += `<div class="actions">${f.treatyCands.map((n) => `<button data-treaty="${n.i}">🤝 KI-Abkommen mit ${esc(n.name)} (60 🪙)</button>`).join('')}</div><p class="hint">Jedes Abkommen bremst den Rivalen um 40 %. Möglich mit Völkern, mit denen ihr ein Handelsabkommen oder Bündnis habt.</p>`;
+  }
+  html += `<h3>✨ Start der Superintelligenz</h3><ul class="reqs">${f.req.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span>${esc(r.label)} <span class="hint">(jetzt ${esc(r.have)})</span></li>`).join('')}
+    <li><span class="${f.align >= f.safe ? 'ok' : 'no'}">${f.align >= f.safe ? '✓' : '!'}</span>Sicherheit ${f.safe} % empfohlen <span class="hint">(jetzt ${Math.floor(f.align)} %)</span></li></ul>
+    <div class="actions"><button data-fut="start" class="primary"${!f.req.every((r) => r.ok) || f.end ? ' disabled' : ''}>Superintelligenz starten</button></div>
+    <p class="hint">Der Start entscheidet das Spiel. Mit genug Sicherheit gewinnt ihr. Mit zu wenig übernimmt die KI eure Welt.</p>`;
+  return html;
+}
+function bindFutureUi(body) {
+  const again = () => setTimeout(renderOverview, 250);
+  const hold = (inp) => { inp.onpointerdown = () => { app.ovAt = Date.now() + 60000; }; inp.onpointerup = () => { app.ovAt = Date.now(); }; };
+  body.querySelectorAll('[data-cb]').forEach((b) => { b.onclick = () => { sendCmd(b.dataset.cb === 'print' ? { type: 'cbPrint', amt: +b.dataset.amt } : { type: 'cbReform' }); again(); }; });
+  body.querySelectorAll('[data-wm]').forEach((b) => { b.onclick = () => { sendCmd({ type: b.dataset.wm === 'buy' ? 'wmBuy' : 'wmSell', res: b.dataset.res }); again(); }; });
+  body.querySelectorAll('[data-treaty]').forEach((b) => { b.onclick = () => { sendCmd({ type: 'aiTreaty', nat: +b.dataset.treaty }); again(); }; });
+  body.querySelectorAll('[data-fut]').forEach((b) => { b.onclick = () => { sendCmd({ type: b.dataset.fut === 'launch' ? 'launch' : 'aiStart' }); again(); }; });
+  const rate = $('in-rate');
+  if (rate) { rate.oninput = () => { $('rate-v').textContent = rate.value + ' %'; }; rate.onchange = () => sendCmd({ type: 'cbRate', rate: +rate.value }); hold(rate); }
+  const sh = $('in-share');
+  if (sh) { sh.oninput = () => { $('share-v').textContent = sh.value + ' %'; }; sh.onchange = () => sendCmd({ type: 'aiShare', share: +sh.value }); hold(sh); }
 }
 function toggleProvinces() {
   app.provOn = !app.provOn;

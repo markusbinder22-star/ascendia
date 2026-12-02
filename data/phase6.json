@@ -1,0 +1,109 @@
+{
+  "_info": "Spieldaten Phase 6 (Imperium & Industrie): Eisen und Kohle, Fabriken, Strom, Zentralbank mit Geldmenge und Leitzins, Weltmarkt, Kolonien, Umwelt und Klima.",
+  "resources": {
+    "erz": { "name": "Eisenerz", "icon": "⛰️", "hint": "Aus der Erzmine an Hügeln und Bergen, für den Hochofen" },
+    "kohle": { "name": "Kohle", "icon": "⚫", "hint": "Aus der Kohlemine oder der Köhlerei. Brennstoff für Hochofen, Fabrik und Kraftwerk" },
+    "eisen": { "name": "Eisen", "icon": "🔩", "hint": "Aus dem Hochofen. Für Werkzeug, Maschinen und große Bauten" },
+    "maschinen": { "name": "Maschinen", "icon": "⚙️", "base": 60, "hint": "Aus der Fabrik. Machen alle Werkstätten schneller und werden für moderne Bauten gebraucht" },
+    "buecher": { "name": "Bücher", "icon": "📚", "base": 40, "hint": "Aus der Druckerei. Mehr Bildung, schnellere Forschung" },
+    "gewuerze": { "name": "Kolonialwaren", "icon": "🌶️", "base": 40, "hint": "Gewürze, Kaffee, Tee aus Übersee-Kolonien. Luxus: mehr Wohlstand" },
+    "energie": { "name": "Strom", "icon": "⚡", "base": 80, "hint": "Aus Kraftwerk, Solarpark oder Fusionsreaktor. Treibt Chipfabriken und Rechenzentren" }
+  },
+  "buildings": {
+    "erzmine": {
+      "name": "Erzmine", "cat": "handwerk", "req": "eisenverhuettung", "nearRock": 6,
+      "desc": "Stollen in den Berg, Förderturm und Loren. Muss höchstens 6 Felder von Hügeln, Bergen oder Felsen entfernt sein.",
+      "cost": { "bretter": 20, "stein": 16, "werkzeug": 6 }, "work": 22, "workers": 3, "co2": 0.2,
+      "prod": [{ "in": {}, "out": { "erz": 3 }, "h": 4, "name": "Eisenerz fördern" }]
+    },
+    "kohlemine": {
+      "name": "Kohlemine", "cat": "handwerk", "req": "eisenverhuettung", "nearRock": 6,
+      "desc": "Schacht mit Förderrad. Schwarze Kohle für Hochofen, Fabrik und Kraftwerk. Muss nahe an Hügeln, Bergen oder Felsen liegen.",
+      "cost": { "bretter": 20, "stein": 16, "werkzeug": 6 }, "work": 22, "workers": 3, "co2": 0.2,
+      "prod": [{ "in": {}, "out": { "kohle": 3 }, "h": 4, "name": "Kohle fördern" }]
+    },
+    "koehlerei": {
+      "name": "Köhlerei", "cat": "handwerk", "req": "eisenverhuettung",
+      "desc": "Holzkohlenmeiler: Aus Holz wird langsam Kohle. Geht überall, frisst aber viel Holz.",
+      "cost": { "holz": 20, "lehm": 10 }, "work": 10, "workers": 2, "co2": 0.6,
+      "prod": [{ "in": { "holz": 4 }, "out": { "kohle": 2 }, "h": 4, "name": "Holzkohle brennen" }]
+    },
+    "hochofen": {
+      "name": "Hochofen", "cat": "handwerk", "req": "eisenverhuettung",
+      "desc": "Glühender Ofen aus Ziegeln: Erz und Kohle werden zu Eisen. Raucht stark.",
+      "cost": { "stein": 30, "lehm": 20, "bretter": 10, "werkzeug": 4 }, "work": 26, "workers": 3, "co2": 1.5,
+      "prod": [{ "in": { "erz": 2, "kohle": 1 }, "out": { "eisen": 2 }, "h": 4, "name": "Eisen schmelzen" }]
+    },
+    "foerster": {
+      "name": "Försterhaus", "cat": "versorgung", "req": "eisenverhuettung",
+      "desc": "Der Förster pflanzt rund um sein Haus neue Bäume. Jeder Baum bindet CO₂ und gibt später Holz.",
+      "cost": { "holz": 14, "bretter": 6 }, "work": 10, "passive": "forst"
+    },
+    "druckerei": {
+      "name": "Druckerei", "cat": "wissen", "req": "buchdruck",
+      "desc": "Druckerpresse und Setzkasten: Bücher für alle. Mehr Bildung und schnellere Forschung.",
+      "cost": { "bretter": 24, "stein": 16, "eisen": 6 }, "work": 22, "workers": 2,
+      "prod": [{ "in": { "holz": 2, "stoff": 1 }, "out": { "buecher": 3 }, "h": 4, "name": "Bücher drucken" }]
+    },
+    "universitaet": {
+      "name": "Universität", "cat": "wissen", "req": "buchdruck", "max": 2,
+      "desc": "Hörsäle, Bibliothek und Sternwarte. Forscher arbeiten hier fast doppelt so schnell (Arbeit: Schreiben & Forschen).",
+      "cost": { "bretter": 40, "stein": 50, "eisen": 10, "buecher": 10 }, "work": 40, "job": "forschen", "workers": 5
+    },
+    "fabrik": {
+      "name": "Fabrik", "cat": "handwerk", "req": "dampfmaschine",
+      "desc": "Dampfmaschine, Transmissionsriemen, lange Hallen: Werkzeug, Kleidung und Maschinen in Massen. Raucht kräftig.",
+      "cost": { "eisen": 30, "stein": 40, "bretter": 20 }, "work": 36, "workers": 4, "co2": 1.2,
+      "prod": [
+        { "in": { "eisen": 1, "kohle": 1 }, "out": { "werkzeug": 5 }, "h": 4, "name": "Werkzeug" },
+        { "in": { "stoff": 2, "kohle": 1 }, "out": { "kleidung": 4 }, "h": 4, "name": "Kleidung" },
+        { "in": { "eisen": 2, "kohle": 1 }, "out": { "maschinen": 1 }, "h": 4, "name": "Maschinen" }
+      ]
+    },
+    "bahnhof": {
+      "name": "Bahnhof", "cat": "wissen", "req": "eisenbahn", "max": 2,
+      "desc": "Gleise, Lokschuppen und Wasserturm. Verbindet euch mit dem Weltmarkt: kaufen und verkaufen zu Weltpreisen.",
+      "cost": { "eisen": 40, "bretter": 30, "stein": 30 }, "work": 34, "passive": "bahn"
+    },
+    "zentralbank": {
+      "name": "Zentralbank", "cat": "wissen", "req": "bankwesen", "max": 1,
+      "desc": "Säulen, Tresor und Druckerei für Banknoten. Ab jetzt steuert ihr Geldmenge und Leitzins.",
+      "cost": { "stein": 60, "eisen": 10, "bretter": 20, "keramik": 10 }, "work": 40, "passive": "bank"
+    },
+    "kraftwerk": {
+      "name": "Kohlekraftwerk", "cat": "versorgung", "req": "elektrizitaet",
+      "desc": "Turbinenhalle mit hohem Schlot. Verbrennt Kohle zu Strom. Viel CO₂.",
+      "cost": { "eisen": 40, "stein": 50, "maschinen": 6 }, "work": 40, "workers": 3, "co2": 2.4,
+      "prod": [{ "in": { "kohle": 2 }, "out": { "energie": 12 }, "h": 3, "name": "Strom erzeugen" }]
+    },
+    "mietshaus": {
+      "name": "Mietshaus", "cat": "wohnen", "req": "dampfmaschine", "stage": "imperium",
+      "desc": "Vier Stockwerke aus Backstein für 14 Menschen. Entsteht auch durch die Welle aus Fachwerkhäusern.",
+      "cost": { "stein": 40, "bretter": 20, "eisen": 6 }, "work": 26, "beds": 14, "shelter": 0.98, "prestige": true, "upgrade": "hochhaus"
+    }
+  },
+  "research": {
+    "eisenverhuettung": { "name": "Eisenverhüttung", "cost": 420, "needs": ["bronzeguss"], "desc": "Erz und Kohle im Hochofen: Eisen ist härter und billiger als Bronze.", "unlocks": "Erzmine, Kohlemine, Köhlerei, Hochofen, Försterhaus" },
+    "buchdruck": { "name": "Buchdruck", "cost": 440, "needs": ["schrift", "mathematik"], "desc": "Bewegliche Lettern: Wissen wird billig und verbreitet sich schnell.", "unlocks": "Druckerei, Universität" },
+    "bankwesen": { "name": "Bankwesen", "cost": 460, "needs": ["muenzgeld", "verwaltung"], "desc": "Kredite, Wechsel und Banknoten. Geld wird zum Werkzeug der Politik.", "unlocks": "Zentralbank (Geldmenge, Leitzins)" },
+    "navigation": { "name": "Navigation", "cost": 420, "needs": ["kartografie"], "desc": "Kompass, Seekarten und hochseetaugliche Schiffe.", "unlocks": "Kolonien in Übersee (Kolonialwaren), Weltmarkt auch über den Hafen" },
+    "dampfmaschine": { "name": "Dampfmaschine", "cost": 560, "needs": ["eisenverhuettung"], "desc": "Kohle treibt Kolben: Maschinen arbeiten statt Muskeln.", "unlocks": "Fabrik, Mietshaus, Stufe Imperium" },
+    "eisenbahn": { "name": "Eisenbahn", "cost": 520, "needs": ["dampfmaschine"], "desc": "Schienen verbinden das Land mit der Welt.", "unlocks": "Bahnhof (Weltmarkt)" },
+    "elektrizitaet": { "name": "Elektrizität", "cost": 640, "needs": ["dampfmaschine", "buchdruck"], "desc": "Generatoren, Kabel, Glühbirnen. Die Nacht wird hell.", "unlocks": "Kohlekraftwerk, Strom" },
+    "umweltschutz": { "name": "Umweltschutz", "cost": 520, "needs": ["elektrizitaet"], "desc": "Filter, Kläranlagen, Grenzwerte.", "unlocks": "Filter: alle Fabriken und Kraftwerke stoßen 40 % weniger aus" },
+    "duenger": { "name": "Kunstdünger", "cost": 480, "needs": ["dampfmaschine"], "desc": "Mineraldünger und neues Saatgut: die Grüne Revolution.", "unlocks": "Felder +40 % Ernte (Böden leiden etwas: −5 Umwelt)" }
+  },
+  "stages": {
+    "imperium": {
+      "people": 70, "research": ["dampfmaschine", "bankwesen"], "buildings": ["zentralbank", "fabrik"], "satisfaction": 55, "provinces": 4,
+      "text": "Euer Land ist ein Imperium! Fabriken rauchen, die Zentralbank steuert das Geld, und der Weltmarkt ist offen. Achtet auf Inflation und das Klima: Überblick → Imperium."
+    }
+  },
+  "industry": {
+    "cb": { "rateDefault": 4, "inflBase": 2, "printEffect": 0.05, "rateEffect": 1.1, "hyper": 50 },
+    "worldGoods": ["holz", "stein", "eisen", "kohle", "erz", "werkzeug", "kleidung", "stoff", "maschinen", "gewuerze", "buecher", "oel", "treibstoff", "chips"],
+    "tradeLot": 10, "tradesPerStation": 6, "worldMargin": 0.12,
+    "co2PerTree": 0.03, "co2Decay": 0.002, "smogRadius": 8,
+    "colonyGoods": 2
+  }
+}

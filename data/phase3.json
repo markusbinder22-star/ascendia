@@ -29,7 +29,7 @@
     "fachwerkhaus": {
       "name": "Fachwerkhaus", "cat": "wohnen", "req": "baukunst",
       "desc": "Zweistöckiges Haus aus Balken, Lehm und Ziegeldach. Schlafplatz für 8, warm und angesehen.",
-      "cost": { "bretter": 18, "lehm": 14, "stein": 10 }, "work": 18, "beds": 8, "shelter": 0.96, "prestige": true
+      "cost": { "bretter": 18, "lehm": 14, "stein": 10 }, "work": 18, "beds": 8, "shelter": 0.96, "prestige": true, "upgrade": "mietshaus"
     },
     "hafen": {
       "name": "Hafen", "cat": "versorgung", "req": "baukunst",
@@ -73,7 +73,7 @@
   },
   "economy": {
     "_info": "Grundpreise in Talern pro Einheit. Preise bewegen sich mit Angebot (Vorrat) und Nachfrage (Verbrauch der letzten Tage). k dämpft die Schwankung.",
-    "base": { "waffen": 4, "schilde": 4,
+    "base": { "waffen": 4, "schilde": 4, "erz": 2, "kohle": 2, "eisen": 5, "maschinen": 16, "buecher": 6, "gewuerze": 9, "oel": 4, "treibstoff": 7, "silizium": 9, "chips": 22,
       "nahrung": 1, "wasser": 0.2, "holz": 0.8, "stein": 0.9, "fasern": 0.6, "felle": 3, "kraeuter": 1.2,
       "getreide": 1.2, "gemuese": 1.4, "mehl": 2.2, "brot": 1.3, "bier": 2.5, "lehm": 0.6, "keramik": 4,
       "bretter": 2.2, "werkzeug": 8, "leder": 4, "stoff": 5, "kleidung": 11, "medizin": 6

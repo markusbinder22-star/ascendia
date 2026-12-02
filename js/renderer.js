@@ -9,7 +9,8 @@
 import { hash2 } from './rng.js';
 import { F, B, FLAG_RIVER } from './worldgen.js';
 import * as ART from './art.js';
-import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE, boatTextures, bannerTextures } from './art2.js';
+import { FLAT, CHIMNEY, FIRE_AT, HOME_SMOKE, DARK_SMOKE, boatTextures, bannerTextures } from './art2.js';
+import { rocketShape } from './art3.js';
 import { computeProvMap } from './nations.js';
 
 export const TW = 64;        // Kachelbreite
@@ -741,7 +742,7 @@ export class IsoRenderer {
       }
       if ((b.type === 'bootssteg' || b.type === 'hafen') && chunk) this._addBoat(b, chunk, big);
       if (CHIMNEY[b.type] && chunk) {
-        const sm = { b, x: c.x + CHIMNEY[b.type][0], y: c.y + CHIMNEY[b.type][1], smoke: [], chunk, home: HOME_SMOKE.has(b.type) };
+        const sm = { b, x: c.x + CHIMNEY[b.type][0], y: c.y + CHIMNEY[b.type][1], smoke: [], chunk, home: HOME_SMOKE.has(b.type), dark: DARK_SMOKE.has(b.type) };
         chunk.smokers.push(sm);
         this.smokers.push(sm);
       }
@@ -1165,8 +1166,8 @@ export class IsoRenderer {
 
   // ---------- Tageszeit, Wetter, Jahreszeit ----------
   /** hour 0..24, doy = Tag im Jahr (0..119), weather = klar|wolken|regen|sturm|schnee */
-  setEnvironment(hour, doy, weather) {
-    this.env = { hour, doy, weather };
+  setEnvironment(hour, doy, weather, smog = 0) {
+    this.env = { hour, doy, weather, smog };
     const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const snow = doy >= 88 ? sm(88, 95, doy) * (1 - sm(115, 119.5, doy)) : 0;
     const autumn = sm(60, 70, doy) * (1 - sm(86, 94, doy));
@@ -1201,6 +1202,9 @@ export class IsoRenderer {
     const wk = this.env.weather;
     const dim = { klar: 1, wolken: 0.9, regen: 0.78, sturm: 0.62, schnee: 0.92 }[wk] ?? 1;
     if (dim < 1) col = ART.mixC(ART.shadeC(col, dim), ART.mixC(col, 0x8a96a8, 0.5), 0.3);
+    // Smog der Industrie: bräunlicher Dunst
+    if (this.env.smog > 0.02) col = ART.mixC(col, 0xc8b090, Math.min(0.4, this.env.smog * 0.4));
+    if (this.rockets?.length) this._animateRockets(dt);
     this.nightOverlay.tint = col;
     this.nightOverlay.width = W; this.nightOverlay.height = H;
     this.nightOverlay.visible = col !== 0xffffff;
@@ -1250,21 +1254,23 @@ export class IsoRenderer {
     for (const f of this.smokers) {
       const vis = f.chunk.node.visible;
       const on = f.b.a || (f.home && homeTime);
-      if (hi && on && vis && f.smoke.length < 8 && Math.random() < dt * 3) {
+      const dk = f.dark, maxN = dk ? 14 : 8, life = dk ? 5 : 3;
+      if (hi && on && vis && f.smoke.length < maxN && Math.random() < dt * (dk ? 5 : 3)) {
         const sp = new PIXI.Sprite(this.smokeTex);
         sp.anchor.set(0.5);
         sp.position.set(f.x + (Math.random() - 0.5) * 1.5, f.y);
         sp.life = 0; sp.vx = 2 + Math.random() * 4;
+        if (dk) sp.tint = Math.random() < 0.5 ? 0x4a4642 : 0x5e5a54;
         this.fx.addChild(sp);
         f.smoke.push(sp);
       }
       for (let i = f.smoke.length - 1; i >= 0; i--) {
         const sp = f.smoke[i];
         sp.life += dt;
-        sp.y -= dt * 11; sp.x += dt * sp.vx;
-        sp.scale.set(0.22 + sp.life * 0.38);
-        sp.alpha = Math.max(0, 0.42 * (1 - sp.life / 3)) * (vis ? 1 : 0);
-        if (sp.life > 3) { sp.destroy(); f.smoke.splice(i, 1); }
+        sp.y -= dt * (dk ? 13 : 11); sp.x += dt * sp.vx * (dk ? 1.4 : 1);
+        sp.scale.set(dk ? 0.35 + sp.life * 0.55 : 0.22 + sp.life * 0.38);
+        sp.alpha = Math.max(0, (dk ? 0.6 : 0.42) * (1 - sp.life / life)) * (vis ? 1 : 0);
+        if (sp.life > life) { sp.destroy(); f.smoke.splice(i, 1); }
       }
     }
     // Wetter
@@ -1283,6 +1289,57 @@ export class IsoRenderer {
         this.snow.width = W; this.snow.height = H;
         this.snow.tilePosition.x += Math.sin(now / 1500) * dt * 20; this.snow.tilePosition.y += dt * 45;
         this.snow.alpha = 0.8;
+      }
+    }
+  }
+
+  // ---------- Raketenstart (Endspiel) ----------
+  launchRocket(x, y) {
+    if (!this.world) return;
+    if (!this.rocketTex) this.rocketTex = ART.bake(this.app.renderer, (g) => rocketShape(g, 0, 0, 1));
+    const c = this.tileToScreen(x, y, this.tileHeightPx(x, y));
+    const sp = new PIXI.Sprite(this.rocketTex.tex);
+    sp.anchor.set(this.rocketTex.ax, this.rocketTex.ay);
+    sp.position.set(c.x + 4, c.y - 2);
+    const flame = new PIXI.Sprite(this.fireTex.frames[0].tex);
+    flame.anchor.set(this.fireTex.frames[0].ax, this.fireTex.frames[0].ay);
+    flame.scale.set(0.9, -1.6);
+    const glow = new PIXI.Sprite(this.glowTex ?? PIXI.Texture.WHITE);
+    glow.anchor.set(0.5); glow.blendMode = PIXI.BLEND_MODES.ADD; glow.alpha = 0;
+    this.fx.addChild(glow, flame, sp);
+    (this.rockets ??= []).push({ sp, flame, glow, x0: c.x + 4, y0: c.y - 2, t: 0, v: 0, smoke: [] });
+  }
+  _animateRockets(dt) {
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      r.t += dt;
+      const lift = r.t > 1.2; // erst Zündung, dann Abheben
+      if (lift) { r.v += dt * (18 + r.t * 26); }
+      const y = r.y0 - (lift ? r.v * (r.t - 1.2) : 0);
+      r.sp.position.set(r.x0 + (lift ? Math.sin(r.t * 3) * 0.3 : 0), y);
+      r.flame.texture = this.fireTex.frames[Math.floor(r.t * 14) % this.fireTex.frames.length].tex;
+      r.flame.position.set(r.x0, y + 1);
+      r.flame.scale.set(0.9 + Math.random() * 0.2, -(1.4 + Math.min(1.8, r.t * 0.6) + Math.random() * 0.3));
+      r.glow.position.set(r.x0, y + 4);
+      r.glow.alpha = Math.min(0.9, r.t * 0.8);
+      r.glow.scale.set(0.9 + Math.random() * 0.15, 0.5);
+      r.glow.tint = 0xffb060;
+      // Rauchsäule und Bodenwolke
+      if (Math.random() < dt * 30) {
+        const s = new PIXI.Sprite(this.smokeTex);
+        s.anchor.set(0.5); s.position.set(r.x0 + (Math.random() - 0.5) * 3, y + 4);
+        s.life = 0; s.vx = (Math.random() - 0.5) * (lift && r.t < 2.5 ? 40 : 8); s.tint = 0xeeeeee;
+        this.fx.addChildAt(s, 0); r.smoke.push(s);
+      }
+      for (let k = r.smoke.length - 1; k >= 0; k--) {
+        const s = r.smoke[k];
+        s.life += dt; s.x += s.vx * dt; s.y += dt * 2;
+        s.scale.set(0.5 + s.life * 1.1); s.alpha = Math.max(0, 0.7 * (1 - s.life / 4));
+        if (s.life > 4) { s.destroy(); r.smoke.splice(k, 1); }
+      }
+      if (r.t > 9) {
+        r.sp.visible = r.flame.visible = r.glow.visible = false;
+        if (!r.smoke.length) { r.sp.destroy(); r.flame.destroy(); r.glow.destroy(); this.rockets.splice(i, 1); }
       }
     }
   }

@@ -155,7 +155,7 @@
   },
   "village": {
     "_info": "Werte für Stamm und Dorf. campRadius = wie weit vom Lager gebaut werden darf, je Stufe.",
-    "campRadius": { "einzelperson": 10, "sippe": 10, "stamm": 14, "dorf": 19, "stadt": 26, "land": 32 },
+    "campRadius": { "einzelperson": 10, "sippe": 10, "stamm": 14, "dorf": 19, "stadt": 26, "land": 32, "imperium": 38, "planetar": 44, "superintelligenz": 44 },
     "toolBonus": 0.25,
     "toolWearPerPersonDay": 0.012,
     "clothWearPerPersonDay": 0.006,

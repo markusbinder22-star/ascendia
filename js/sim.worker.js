@@ -6,6 +6,7 @@ import { createState } from './state.js';
 import * as G from './game.js';
 import * as V from './village.js';
 import * as N from './nations.js';
+import * as I from './industry.js';
 
 // Bei Geschwindigkeit 1: der helle Tag (5:30–21 Uhr) dauert ca. 2 Minuten, die Nacht nur ca. 20 Sekunden
 const HOURS_PER_SECOND_DAY = 0.13, HOURS_PER_SECOND_NIGHT = 0.45; // Arbeit läuft über balance.actionSpeed schneller
@@ -106,6 +107,7 @@ function handle(msg) {
         disc: V.discoveryProgress(state), research: V.researchList(state), wissen: Math.floor(g.wissen ?? 0), cur: g.research?.cur ?? null,
         econ: V.economyInfo(state), next: V.nextStage(state) ? V.reqStatus(state, V.nextStage(state)) : null, nextKey: V.nextStage(state),
         nations: N.nationsInfo(state), land: N.landInfo(state),
+        imp: I.info(state), fut: I.endInfo(state),
         stage: state.stage, stats: g.stats, harvests: g.harvests ?? 0,
         scholars: g.people.filter((p) => p.task?.k === 'study' && p.task.job === 'forschen').length,
         edu: G.members(state).length ? Math.round(G.members(state).reduce((a, p) => a + (p.edu ?? 0), 0) / G.members(state).length) : 0,

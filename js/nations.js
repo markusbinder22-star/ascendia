@@ -6,6 +6,7 @@
 
 import * as G from './game.js';
 import * as V from './village.js';
+import * as I from './industry.js';
 import { B } from './worldgen.js';
 
 let D = null;
@@ -44,6 +45,8 @@ const LVL_TYPES = [
   { c: 'feuerstelle', h: 'huette', x1: 'trockengestell', x2: 'vorratsgrube', f: null },
   { c: 'versammlungsplatz', h: 'lehmhaus', x1: 'brunnen', x2: 'kornspeicher', f: 'feld' },
   { c: 'versammlungsplatz', h: 'fachwerkhaus', x1: 'taverne', x2: 'wache', f: 'feld' },
+  { c: 'versammlungsplatz', h: 'mietshaus', x1: 'fabrik', x2: 'bahnhof', f: 'feld' },
+  { c: 'versammlungsplatz', h: 'hochhaus', x1: 'rechenzentrum', x2: 'solarpark', f: 'feld' },
 ];
 const SLOTS = [
   ['c', 0, 0], ['h', -3, -1], ['h', 3, 0], ['h', 0, 3], ['h', -1, -3], ['h', 3, 3], ['h', -3, 2], ['h', 2, -3],
@@ -51,7 +54,7 @@ const SLOTS = [
 ];
 function nationLevel(s) {
   const i = V.STAGE_ORDER.indexOf(s.stage);
-  return i >= 4 ? 2 : i >= 3 ? 1 : 0;
+  return i >= 7 ? 4 : i >= 6 ? 3 : i >= 4 ? 2 : i >= 3 ? 1 : 0;
 }
 
 function placeNations(s) {
@@ -683,6 +686,8 @@ function colonize(s, pi) {
   if (!V.stageAt(s, 'land') || !V.hasDone(s, 'rathaus')) return 'Außenposten gibt es ab der Stufe Land (mit Rathaus).';
   if (P.o !== null) return 'Diese Provinz gehört schon jemandem.';
   if (!s.world.explored?.[P.y * s.world.w + P.x]) return 'Diese Provinz ist noch unerforscht.';
+  const oc = I.colonyCheck(s, P);
+  if (oc) return oc;
   const cost = D.provinces.colonyCost;
   for (const [k, v] of Object.entries(cost)) if ((g.stock[k] ?? 0) < v) return `Für einen Außenposten fehlt ${resName(k)} (${v} nötig).`;
   const free = G.members(s).filter((p) => !p.child && !p.player && p.job !== 'krieger').sort((a, b) => (a.mood ?? 50) - (b.mood ?? 50));
@@ -705,7 +710,7 @@ function colonize(s, pi) {
   P.pop = nCol;
   G.reveal(s, P.x, P.y, 10);
   G.markBuildingsDirty();
-  G.pushEvent('built', `Außenposten in ${P.n} gegründet! ${go.map((p) => p.name).join(', ')} siedeln dort. Die Provinz bringt jeden Tag Steuern und Waren.`);
+  G.pushEvent('built', `${I.overseas(s, P) ? 'Kolonie' : 'Außenposten'} in ${P.n} gegründet! ${go.map((p) => p.name).join(', ')} siedeln dort. Die Provinz bringt jeden Tag Steuern und Waren${I.overseas(s, P) ? ', dazu Kolonialwaren (Gewürze, Kaffee, Tee)' : ''}.`);
   return null;
 }
 
@@ -723,6 +728,8 @@ function landDaily(s) {
       const t = inc + P.pop * 0.2;
       if (g.econ) { g.econ.treasury += t; budAdd(s, 'provinzen', t); }
       addStock(s, provGood(s, P), 2 + Math.round(P.pop * 0.15));
+      const pb = s.world.biome[P.y * s.world.w + P.x];
+      if (g.techs?.eisenverhuettung && (pb === B.HILLS || pb === B.MOUNTAIN)) addStock(s, 'erz', 2);
     });
     // Gesetze kosten Geld
     if (g.econ) {

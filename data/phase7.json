@@ -1,0 +1,91 @@
+{
+  "_info": "Spieldaten Phase 7 (Endspiel): Informationszeitalter, Chips und Rechenzentren, saubere Energie, Raumfahrt mit Orbitalservern, KI-Forschung mit Sicherheitsforschung (Alignment), Wettrennen mit Rivalen, Sieg und Niederlage.",
+  "resources": {
+    "oel": { "name": "Erdöl", "icon": "🛢️", "hint": "Aus dem Ölbohrturm. Für Treibstoff" },
+    "treibstoff": { "name": "Treibstoff", "icon": "⛽", "base": 120, "hint": "Aus der Raffinerie. Raketen brauchen viel davon" },
+    "silizium": { "name": "Silizium", "icon": "💠", "base": 60, "hint": "Reinstes Silizium aus Quarzsand und Stein, für Chips" },
+    "chips": { "name": "Chips", "icon": "💾", "base": 60, "hint": "Aus der Chipfabrik (nur Fachleute mit Bildung 40+). Für Rechenzentren und Raketen" }
+  },
+  "buildings": {
+    "oelbohrturm": {
+      "name": "Ölbohrturm", "cat": "handwerk", "req": "erdoel",
+      "desc": "Pferdekopfpumpe und Bohrturm. Fördert Erdöl.",
+      "cost": { "eisen": 24, "maschinen": 4, "bretter": 10 }, "work": 24, "workers": 2, "co2": 0.4,
+      "prod": [{ "in": {}, "out": { "oel": 3 }, "h": 4, "name": "Öl fördern" }]
+    },
+    "raffinerie": {
+      "name": "Raffinerie", "cat": "handwerk", "req": "erdoel",
+      "desc": "Destillationstürme und Tanks: aus Rohöl wird Treibstoff.",
+      "cost": { "eisen": 40, "maschinen": 6, "stein": 30 }, "work": 34, "workers": 3, "co2": 1.4,
+      "prod": [{ "in": { "oel": 2, "energie": 1 }, "out": { "treibstoff": 3 }, "h": 4, "name": "Treibstoff" }]
+    },
+    "siliziumwerk": {
+      "name": "Siliziumwerk", "cat": "handwerk", "req": "transistor",
+      "desc": "Schmelzöfen ziehen aus Quarz reinste Siliziumkristalle. Braucht viel Strom.",
+      "cost": { "eisen": 30, "maschinen": 8, "stein": 30 }, "work": 34, "workers": 2, "co2": 0.3,
+      "prod": [{ "in": { "stein": 3, "energie": 3 }, "out": { "silizium": 2 }, "h": 4, "name": "Silizium ziehen" }]
+    },
+    "chipfabrik": {
+      "name": "Chipfabrik", "cat": "handwerk", "req": "transistor", "minEdu": 40,
+      "desc": "Reinraum mit Belichtungsmaschinen. Nur gut ausgebildete Fachleute (Bildung 40+) können hier arbeiten.",
+      "cost": { "eisen": 30, "maschinen": 12, "stein": 40, "keramik": 10 }, "work": 44, "workers": 3,
+      "prod": [{ "in": { "silizium": 1, "energie": 2 }, "out": { "chips": 2 }, "h": 4, "name": "Chips belichten" }]
+    },
+    "rechenzentrum": {
+      "name": "Rechenzentrum", "cat": "wissen", "req": "computer",
+      "desc": "Serverhallen mit Kühltürmen. Liefert Rechenleistung, frisst Strom (3 pro Stunde) und ab und zu Chips. +25 % Forschung.",
+      "cost": { "eisen": 30, "chips": 20, "maschinen": 8, "stein": 30 }, "work": 40, "passive": "rz"
+    },
+    "solarpark": {
+      "name": "Solarpark", "cat": "versorgung", "req": "erneuerbare",
+      "desc": "Felder aus Solarmodulen und zwei Windräder. Strom ohne CO₂, tagsüber mehr.",
+      "cost": { "eisen": 16, "silizium": 10, "maschinen": 4 }, "work": 24, "passive": "solar"
+    },
+    "fusionsreaktor": {
+      "name": "Fusionsreaktor", "cat": "versorgung", "req": "fusion", "max": 2,
+      "desc": "Ein Stern in einem Ring aus Magneten. Riesige Mengen Strom, sauber.",
+      "cost": { "eisen": 80, "chips": 30, "maschinen": 20, "stein": 60 }, "work": 60, "passive": "fusion"
+    },
+    "ki_labor": {
+      "name": "KI-Labor", "cat": "wissen", "req": "ml", "max": 2, "minEdu": 50,
+      "desc": "Forscherinnen und Forscher (Bildung 50+) trainieren KI-Modelle auf euren Rechenzentren. Hier entsteht die Superintelligenz, und hier wird an ihrer Sicherheit geforscht.",
+      "cost": { "eisen": 30, "chips": 30, "maschinen": 10, "stein": 40 }, "work": 44, "job": "forschen", "workers": 5
+    },
+    "raumhafen": {
+      "name": "Raumhafen", "cat": "wissen", "req": "raketen", "max": 1,
+      "desc": "Startrampe, Montagehalle und Tanks. Startet Raketen mit Orbitalservern (Überblick → Zukunft).",
+      "cost": { "eisen": 80, "maschinen": 20, "chips": 20, "stein": 60 }, "work": 60, "passive": "space"
+    },
+    "hochhaus": {
+      "name": "Hochhaus", "cat": "wohnen", "req": "computer", "stage": "planetar",
+      "desc": "Glas und Stahl, zwölf Stockwerke für 24 Menschen. Entsteht auch durch die Welle aus Mietshäusern.",
+      "cost": { "eisen": 40, "stein": 40, "maschinen": 6, "silizium": 6 }, "work": 36, "beds": 24, "shelter": 1, "prestige": true
+    }
+  },
+  "research": {
+    "erdoel": { "name": "Erdöl", "cost": 560, "needs": ["dampfmaschine"], "desc": "Schwarzes Gold aus der Tiefe: Treibstoff für Motoren.", "unlocks": "Ölbohrturm, Raffinerie" },
+    "transistor": { "name": "Transistor", "cost": 700, "needs": ["elektrizitaet"], "desc": "Schalten ohne Mechanik: der Grundbaustein aller Rechner.", "unlocks": "Siliziumwerk, Chipfabrik" },
+    "computer": { "name": "Computer", "cost": 760, "needs": ["transistor"], "desc": "Programmierbare Rechenmaschinen.", "unlocks": "Rechenzentrum, Hochhaus" },
+    "internet": { "name": "Internet", "cost": 800, "needs": ["computer"], "desc": "Alle Rechner sprechen miteinander. Wissen verbreitet sich in Sekunden, Gerüchte auch.", "unlocks": "+25 % Forschung, Stufe Planetare Zivilisation" },
+    "erneuerbare": { "name": "Erneuerbare Energie", "cost": 680, "needs": ["transistor", "umweltschutz"], "desc": "Sonne und Wind statt Kohle.", "unlocks": "Solarpark" },
+    "raketen": { "name": "Raketen", "cost": 900, "needs": ["erdoel", "computer"], "desc": "Wiederverwendbare Raketen bringen Lasten in den Orbit.", "unlocks": "Raumhafen" },
+    "ml": { "name": "Maschinelles Lernen", "cost": 900, "needs": ["internet"], "desc": "Rechner lernen aus Daten statt aus Regeln.", "unlocks": "KI-Labor" },
+    "fusion": { "name": "Fusionsenergie", "cost": 1000, "needs": ["erneuerbare", "computer"], "desc": "Wasserstoff verschmilzt zu Helium: fast unbegrenzt Energie.", "unlocks": "Fusionsreaktor" },
+    "weltraumserver": { "name": "Weltraumserver", "cost": 1000, "needs": ["raketen", "ml"], "desc": "Rechenzentren im Orbit, gekühlt vom All, versorgt von der Sonne.", "unlocks": "Orbitalserver-Starts am Raumhafen" }
+  },
+  "stages": {
+    "planetar": {
+      "people": 80, "research": ["internet"], "buildings": ["rechenzentrum", "universitaet"], "satisfaction": 58, "provinces": 6,
+      "text": "Ihr seid eine planetare Zivilisation! Das Internet verbindet alle, Rechenzentren summen. Jetzt beginnt das Endspiel: Raumfahrt, KI-Forschung und die Superintelligenz. Überblick → Zukunft."
+    }
+  },
+  "endgame": {
+    "rocket": { "eisen": 20, "chips": 12, "treibstoff": 40 },
+    "flightHours": 30,
+    "need": { "progress": 100, "servers": 3, "compute": 40, "talents": 12 },
+    "aiPerHour": 0.03, "alignPerHour": 0.03,
+    "incidentGap": 25,
+    "rivalPerDay": { "leicht": 0.45, "normal": 0.7, "schwer": 0.95, "legende": 1.2 },
+    "safeAlign": 80, "riskyAlign": 50
+  }
+}

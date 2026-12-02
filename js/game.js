@@ -6,6 +6,7 @@ import { PathFinder } from './path.js';
 import { DAYS_PER_YEAR } from './state.js';
 import * as V from './village.js';
 import * as N from './nations.js';
+import * as I from './industry.js';
 
 export const STEP = 0.1; // Spielstunden pro Rechenschritt
 const SEASON_TEMP = [12, 22, 9, -3];
@@ -19,7 +20,7 @@ let events = [];
 let dirtyBuildings = false;
 let tileChanges = [];
 
-export function setData(data, biomes) { D = data; BIOMES = biomes; V.setVillageData(data); N.setNationData(data); }
+export function setData(data, biomes) { D = data; BIOMES = biomes; V.setVillageData(data); N.setNationData(data); I.setIndustryData(data); }
 export function markBuildingsDirty() { dirtyBuildings = true; }
 
 const rnd = Math.random;
@@ -170,7 +171,7 @@ function regrowDaily(s) {
 export function setupGame(s) {
   const w = s.world;
   s.time.hour ??= 8;
-  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); for (const p of s.game.people) if (p.name === 'Fremde/r') p.name = pickName(s); ensureExplored(s); N.ensure(s); return; }
+  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); for (const p of s.game.people) if (p.name === 'Fremde/r') p.name = pickName(s); ensureExplored(s); N.ensure(s); I.ensure(s); return; }
   const diff = DIFFS.includes(s.settings?.diff) ? s.settings.diff : 'normal';
   const st = w.start;
   const camp = { x: st.x, y: st.y };
@@ -206,6 +207,7 @@ export function setupGame(s) {
   ensureExplored(s);
   spawnAnimals(s, true);
   N.ensure(s);
+  I.ensure(s);
   updateAttract(s);
   tileChanges = [];
   dirtyBuildings = true;
@@ -323,7 +325,7 @@ let fogChanges = [];
 export function takeFogChanges() { const t = fogChanges; fogChanges = []; return t; }
 
 // ---------- Erkundung: unbekanntes Land liegt im Nebel ----------
-const SIGHT = { einzelperson: 6, sippe: 7, stamm: 8, dorf: 9, stadt: 10, land: 12 };
+const SIGHT = { einzelperson: 6, sippe: 7, stamm: 8, dorf: 9, stadt: 10, land: 12, imperium: 13, planetar: 14, superintelligenz: 14 };
 export function reveal(s, x, y, r) {
   const w = s.world, ex = w.explored;
   if (!ex) return 0;
@@ -460,6 +462,7 @@ function hourly(s) {
   updateAttract(s);
   V.hourly(s);
   N.hourly(s);
+  I.hourly(s);
   if (h >= 7 && h <= 17) maybeWanderer(s);
   if (h % 3 === 0) tips(s);
 }
@@ -483,6 +486,7 @@ function daily(s) {
   const old = g.weather.kind;
   if (se === 3) g.weather.kind = r < 0.3 ? 'schnee' : r < 0.38 ? 'sturm' : r < 0.55 ? 'wolken' : 'klar';
   else g.weather.kind = r < 0.2 ? 'regen' : r < 0.25 ? 'sturm' : r < 0.42 ? 'wolken' : 'klar';
+  if (g.weather.kind !== 'sturm' && g.weather.kind !== 'schnee' && rnd() < I.stormExtra(s)) g.weather.kind = 'sturm';
   if (g.weather.kind !== old && (g.weather.kind === 'sturm')) pushEvent('toast', 'Ein Unwetter zieht auf: Schutz und Feuer sind jetzt wichtig.');
   if (seasonIdx(s.time) === 2 && s.time.day % 30 === 15) pushEvent('tip', 'Der Winter kommt in 15 Tagen. Lege Holz und Nahrung auf Vorrat, im Winter wächst kaum etwas.', { key: 'winter' });
   if (s.time.day % 30 === 0) pushEvent('season', null);
@@ -490,6 +494,7 @@ function daily(s) {
   if (g.animals.filter((a) => !a.pred).length < animalCap(s)) spawnAnimals(s, false);
   V.daily(s);
   N.daily(s);
+  I.daily(s);
   // Stufen
   checkStage(s);
 }
@@ -931,7 +936,7 @@ function chooseAutoJob(s, p) {
     const sickN = members(s).filter((q) => q.sick).length;
     if (!V.jobLocked(s, 'heilen') && g.buildings.some((b) => b.done && b.type === 'heiler')) sc.heilen = (sickN ? 5 : 0) + ((g.stock.medizin ?? 0) < 3 ? 1.5 : 0);
     const atWar = (g.nations ?? []).some((n) => n.rel === 'war');
-    for (const [j, type, v] of [['forschen', 'schreibstube', 3], ['lehren', 'schule', 3], ['wache', 'wache', 1.8], ['krieger', 'kaserne', atWar ? 4 : 0.9]]) {
+    for (const [j, type, v] of [['forschen', V.STUDY.forschen, 3], ['lehren', 'schule', 3], ['wache', 'wache', 1.8], ['krieger', 'kaserne', atWar ? 4 : 0.9]]) {
       if (!V.jobLocked(s, j) && V.freeSlots(s, type, p) > 0) sc[j] = v * (j === 'forschen' && !g.research?.cur ? 0.6 : 1);
     }
     if (!V.jobLocked(s, 'erkunden') && (g.fogNear ?? 0) > 0.15 && !members(s).some((q) => q !== p && q.task?.job === 'erkunden')) sc.erkunden = 0.8;
@@ -1646,6 +1651,8 @@ export function command(s, c) {
       break;
     }
     default: {
+      const ie = I.command(s, c);
+      if (ie !== undefined) { if (ie) pushEvent('toast', ie); dirtyBuildings = true; break; }
       const err = N.command(s, c);
       if (err) pushEvent('toast', err);
       dirtyBuildings = true;
@@ -1725,6 +1732,8 @@ export function placeError(s, x, y, type) {
   if (def?.shore) {
     if (nearest(s, x, y, def.shore, (j) => isWaterB(biomeAt(s, j))) < 0) return 'Muss direkt am Wasser stehen (Ufer, Küste oder Fluss).';
   }
+  const ir = I.placeRule(s, x, y, def);
+  if (ir) return ir;
   if (def?.nearWater) {
     const near = nearest(s, x, y, def.nearWater, (j) => isFresh(biomeAt(s, j)) || biomeAt(s, j) === B.SWAMP || (s.world.flags[j] & FLAG_RIVER)) >= 0;
     if (!near) return `Muss höchstens ${def.nearWater} Felder von Fluss, See oder Sumpf entfernt sein.`;
@@ -1787,6 +1796,8 @@ export function info(s) {
     def: defenseOf(s),
     sick: members(s).filter((p) => p.sick).length,
     harvests: g.harvests ?? 0,
+    env: g.env ? { smog: g.env.smog, temp: g.env.temp } : null,
+    end: g.ai?.end ?? null,
     people: g.people.filter((p) => p.status !== 'gone').map((p) => ({
       id: p.id, name: p.name, player: p.player, status: p.status, job: p.job, act: p.act,
       needs: Object.fromEntries(Object.entries(p.needs).map(([k, v]) => [k, Math.round(v)])),
@@ -1843,5 +1854,6 @@ function buildingFx(s) {
   if (have.has('bootssteg')) out.bootssteg = 'Fischen bis 14 Felder um den Steg bringt 60 % mehr.';
   if (have.has('gesandtenhaus')) out.gesandtenhaus = 'Beziehung zu allen bekannten Völkern +1 pro Tag. Handelsabkommen und Bündnisse möglich.';
   if (have.has('kornspeicher')) out.kornspeicher = 'Getreide und Mehl verderben 40 % langsamer.';
+  I.buildingFx(s, out, have);
   return out;
 }

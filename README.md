@@ -4,7 +4,29 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 
 **Spielen:** https://markusbinder22-star.github.io/ascendia/
 
-## Stand: Phase 4 und 5 – Nachbarn und Land (v0.7)
+## Stand: Phase 6 und 7 – Imperium, Industrie und Endspiel (v0.8)
+
+**Imperium & Industrie (Phase 6)**
+- **Eisen und Kohle:** Erzmine und Kohlemine (nahe Hügeln/Bergen), Köhlerei (Holz → Kohle), Hochofen (Erz + Kohle → Eisen), Försterhaus pflanzt Bäume.
+- **Fabrik** (Dampfmaschine): Werkzeug, Kleidung und Maschinen in Massen. Maschinen machen alle Werkstätten +20 % schneller.
+- **Druckerei und Universität:** Bücher heben Bildung und Forschung, an der Universität forscht man fast doppelt so schnell.
+- **Zentralbank** (Bankwesen): Geld drucken, Leitzins einstellen, Währungsreform. Inflation, Preisniveau, Blasen und Hyperinflation.
+- **Weltmarkt** über Bahnhof (Eisenbahn) oder Hafen mit Navigation: Ladungen zu Weltpreisen kaufen und verkaufen, gelegentlich Ölkrisen.
+- **Kolonien:** Provinzen auf anderen Inseln bringen Kolonialwaren.
+- **Strom:** Kohlekraftwerk (Elektrizität).
+- **Umwelt und Klima:** CO₂, Erwärmung, Smog (sichtbar als gelblicher Dunst), Dürren; Filter durch Umweltschutz.
+- Stufe **Imperium**: 70 Menschen, Dampfmaschine + Bankwesen, Zentralbank + Fabrik, Zufriedenheit 55, 4 Provinzen. Die Welle baut Fachwerkhäuser zu Mietshäusern um.
+
+**Endspiel (Phase 7)**
+- **Informationszeitalter:** Ölbohrturm, Raffinerie, Siliziumwerk, Chipfabrik (Bildung 40+), Rechenzentrum, Solarpark, Fusionsreaktor, Hochhaus.
+- Stufe **Planetare Zivilisation**: 80 Menschen, Internet, Rechenzentrum + Universität, 6 Provinzen. Die Welle baut Mietshäuser zu Hochhäusern um.
+- **KI-Labor** (Bildung 50+): Forscher teilen ihre Zeit zwischen KI-Fortschritt und Sicherheit (Alignment). Zu wenig Sicherheit führt zu KI-Zwischenfällen.
+- **Raumhafen:** Raketen bringen Orbitalserver ins All (mehr Rechenleistung).
+- **Wettrennen:** Ein Nachbarvolk baut ebenfalls eine KI; KI-Abkommen mit Verbündeten bremsen es.
+- **Sieg oder Niederlage:** Start der Superintelligenz mit 100 % Fortschritt, 3 Orbitalservern, Rechenleistung 40 und 12 Talenten. Ab 80 % Sicherheit gewinnt ihr sicher, darunter wird es ein Glücksspiel.
+- Alles dazu im Überblick unter **Imperium** und **Zukunft**.
+
+## Phase 4 und 5 – Nachbarn und Land (v0.7)
 
 **Nachbarn (Phase 4)**
 - **3–5 Computer-Völker** mit eigenen Dörfern auf der Karte (Flussvolk, Talvolk, Bergclan, Küstenleute, Waldmark), je mit Charakter (freundlich, zurückhaltend, stolz, kriegerisch), Fahne und eigenen Bewohnern. Ihre Dörfer wachsen mit euch mit (Hütten → Lehmhäuser → Fachwerk).

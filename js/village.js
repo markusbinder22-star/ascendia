@@ -5,6 +5,7 @@
 
 import * as G from './game.js';
 import * as N from './nations.js';
+import * as I from './industry.js';
 
 let D = null;
 export function setVillageData(data) { D = data; }
@@ -13,7 +14,7 @@ const rnd = Math.random;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export const STAGE_ORDER = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land'];
+export const STAGE_ORDER = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land', 'imperium', 'planetar', 'superintelligenz'];
 export const stageAt = (s, st) => STAGE_ORDER.indexOf(s.stage) >= STAGE_ORDER.indexOf(st);
 const V = () => D.village;
 
@@ -120,6 +121,7 @@ export function workMul(s, p, kind) {
     if (kind === 'build' && g.techs.baukunst) m *= 1.25;
     if (g.econ && D.economy.publicJobs.includes(p.job) && g.econ.treasury <= 0) m *= 0.7; // kein Lohn
     m *= N.lawWork(s, kind);
+    m *= I.workMul(s, kind);
   }
   return m;
 }
@@ -458,7 +460,7 @@ function educationDaily(s) {
   for (const b of doneOf(s, 'schule')) b.taught = 0;
   if (!seats) return;
   const ms = G.members(s).filter((p) => p.job !== 'lehren').sort((a, b) => (b.child - a.child) || (a.edu - b.edu));
-  for (const p of ms.slice(0, seats)) p.edu = clamp((p.edu ?? 0) + (p.child ? ed.perDayChild : ed.perDayStudent) * N.lawEdu(s), 0, 100);
+  for (const p of ms.slice(0, seats)) p.edu = clamp((p.edu ?? 0) + (p.child ? ed.perDayChild : ed.perDayStudent) * N.lawEdu(s) * I.eduMul(s), 0, 100);
 }
 
 // ---------- Zufriedenheit ----------
@@ -468,7 +470,10 @@ const WEIGHTS = {
   stadt: { sicherheit: 0.09, unterkunft: 0.09, gesundheit: 0.1, gemeinschaft: 0.1, abwechslung: 0.09, wohlstand: 0.12, bildung: 0.09 },
 };
 WEIGHTS.land = WEIGHTS.stadt;
-export const SAT_LABEL = { sicherheit: 'Sicherheit', unterkunft: 'Unterkunft', gesundheit: 'Gesundheit', gemeinschaft: 'Gemeinschaft', abwechslung: 'Abwechslung beim Essen', wohlstand: 'Wohlstand (Kleidung, Töpferware, Werkzeug)', bildung: 'Bildung' };
+WEIGHTS.imperium = { ...WEIGHTS.stadt, umwelt: 0.07 };
+WEIGHTS.planetar = WEIGHTS.imperium;
+WEIGHTS.superintelligenz = WEIGHTS.imperium;
+export const SAT_LABEL = { sicherheit: 'Sicherheit', unterkunft: 'Unterkunft', gesundheit: 'Gesundheit', gemeinschaft: 'Gemeinschaft', abwechslung: 'Abwechslung beim Essen', wohlstand: 'Wohlstand (Kleidung, Töpferware, Werkzeug)', bildung: 'Bildung', umwelt: 'Umwelt (Luft, Klima)' };
 function weights(s) { return WEIGHTS[s.stage] ?? null; }
 
 export function updateSatisfaction(s) {
@@ -489,6 +494,7 @@ export function updateSatisfaction(s) {
   const avgEdu = ms.reduce((a, p) => a + (p.edu ?? 0), 0) / n;
   parts.bildung = clamp((hasDone(s, 'schule') ? 40 : 0) + avgEdu * 0.4 + (hasDone(s, 'bibliothek') ? 20 : 0), 0, 100);
   N.lawSat(s, parts);
+  I.satParts(s, parts);
   const w = weights(s) ?? WEIGHTS.stamm;
   const shown = {};
   for (const k of Object.keys(w)) shown[k] = Math.round(parts[k]);
@@ -520,6 +526,7 @@ export function personMood(s, p, survival) {
     if (cls === 'handwerker' && tx > 20) m -= (tx - 20) * 0.5;
     if (cls === 'elite' && tx > 25) m -= (tx - 25) * 0.6;
     m += N.lawMood(s, p);
+    m += I.mood(s, p);
     if (cls === 'bauern' && (e.gini ?? 0) > 0.35) m -= Math.min(12, (e.gini - 0.35) * 30);
     if (cls === 'gelehrte') m += hasDone(s, 'bibliothek') ? 6 : -4;
     if (cls === 'elite') m += p.task?.shelter >= 0.95 || g.buildings.some((b) => b.done && b.type === 'fachwerkhaus') ? 4 : -6;
@@ -544,15 +551,16 @@ export function stageCheck(s) {
       s.stage = 'stadt';
       G.pushEvent('stage', D.stages.stadt.text, { stage: 'stadt' });
     }
-  } else if (s.stage === 'stadt' && D.stages.land) {
-    if (reqStatus(s, 'land').every((r) => r.ok)) {
-      s.stage = 'land';
-      G.pushEvent('stage', D.stages.land.text, { stage: 'land' });
+  } else {
+    const nx = nextStage(s);
+    if (nx && nx !== 'dorf' && nx !== 'stadt' && reqStatus(s, nx).every((r) => r.ok)) {
+      s.stage = nx;
+      G.pushEvent('stage', D.stages[nx].text, { stage: nx });
     }
   }
   void n;
 }
-export function nextStage(s) { return { stamm: 'dorf', dorf: 'stadt', stadt: D.stages?.land ? 'land' : null }[s.stage] ?? null; }
+export function nextStage(s) { const n = { stamm: 'dorf', dorf: 'stadt', stadt: 'land', land: 'imperium', imperium: 'planetar' }[s.stage]; return n && D.stages?.[n] ? n : null; }
 /** Bedingungen für die nächste Stufe, für Anzeige und Prüfung */
 export function reqStatus(s, stage) {
   const g = s.game;
@@ -567,6 +575,7 @@ export function reqStatus(s, stage) {
   if (st.harvests) out.push({ label: 'Eine Ernte eingebracht', ok: g.harvests >= st.harvests });
   if (st.satisfaction) out.push({ label: `Zufriedenheit ${st.satisfaction}`, have: `${g.sat.total}`, ok: g.sat.total >= st.satisfaction });
   if (st.allies) { const a = N.alliesCount(s); out.push({ label: `${st.allies} Verbündeter oder Vasall`, have: `${a}`, ok: a >= st.allies }); }
+  if (st.provinces) { const pv = I.ownedProvinces(s); out.push({ label: `${st.provinces} Provinzen (mit Kernland)`, have: `${pv}`, ok: pv >= st.provinces }); }
   if (st.foodDays) out.push({ label: `Vorrat für ${st.foodDays} Tage`, have: `${Math.floor(G.foodDays(s))}`, ok: G.foodDays(s) >= st.foodDays });
   return out;
 }
@@ -576,6 +585,7 @@ export function wandererGroup(s) {
   if (s.stage === 'stamm') return { size: 1 + Math.floor(rnd() * 3), kind: 'familie' };
   if (s.stage === 'dorf') return { size: 1 + (rnd() < 0.4 ? 1 : 0), kind: 'handwerker' };
   if (s.stage === 'stadt') return { size: 1 + (rnd() < 0.5 ? 1 : 0), kind: rnd() < 0.5 ? 'haendler' : 'gelehrter' };
+  if (stageAt(s, 'imperium')) return { size: 1 + Math.floor(rnd() * 3), kind: rnd() < 0.35 ? 'familie' : rnd() < 0.5 ? 'gelehrter' : rnd() < 0.5 ? 'haendler' : 'handwerker' };
   if (s.stage === 'land') return { size: 1 + Math.floor(rnd() * 3), kind: rnd() < 0.4 ? 'familie' : rnd() < 0.5 ? 'haendler' : 'handwerker' };
   return { size: 1, kind: 'wanderer' };
 }
@@ -597,9 +607,14 @@ export function attractExtra(s, parts) {
 // ---------- Arbeit: Felder, Werkstätten, Heilen, Forschen, Lehren, Wache ----------
 function claimedBy(s, b, p) { return s.game.people.filter((q) => q !== p && q.task?.id === b.id && ['craft', 'farm', 'study', 'patrol'].includes(q.task.k)).length; }
 
+/** Werkstätten, die im Selbstständig-Modus das gerade wichtigste Produkt wählen statt das erste machbare */
+const BEST = new Set(['waffenschmiede', 'fabrik']);
+export const STUDY = { forschen: ['schreibstube', 'universitaet', 'ki_labor'], lehren: ['schule'], wache: ['wache'], krieger: ['kaserne'] };
+const eduOk = (b, p) => !D.buildings[b.type]?.minEdu || (p?.edu ?? 0) >= D.buildings[b.type].minEdu;
 export function freeSlots(s, type, p) {
+  const types = Array.isArray(type) ? type : [type];
   let n = 0;
-  for (const b of s.game.buildings) if (b.done && b.type === type && !(b.staff === 'fest' && p?.post !== b.id)) n += Math.max(0, (D.buildings[type].workers ?? 1) - claimedBy(s, b, p));
+  for (const b of s.game.buildings) if (b.done && types.includes(b.type) && !(b.staff === 'fest' && p?.post !== b.id) && eduOk(b, p)) n += Math.max(0, (D.buildings[b.type].workers ?? 1) - claimedBy(s, b, p));
   return n;
 }
 /** Welche Werkstatt ist für diese Person gerade am sinnvollsten? */
@@ -614,6 +629,7 @@ function pickWorkshop(s, p, job) {
     if ((def.job ?? 'handwerk') !== job) continue;
     if (claimedBy(s, b, p) >= (def.workers ?? 1)) continue;
     if (b.staff === 'fest' && p.post !== b.id) continue; // fest besetzt: nur eingeteilte Leute
+    if (!eduOk(b, p)) continue; // Fachleute nötig (z. B. Chipfabrik)
     let bestR = null, bestV = 0;
     for (let ri = 0; ri < def.prod.length; ri++) {
       if (b.mode != null && b.mode !== ri) continue; // Produkt von Hand gewählt
@@ -629,7 +645,7 @@ function pickWorkshop(s, p, job) {
         val = Math.max(val, w);
       }
       if (val > bestV) { bestV = val; bestR = ri; }
-      if (b.mode == null && b.type !== 'waffenschmiede') break; // erstes machbares Rezept
+      if (b.mode == null && !BEST.has(b.type)) break; // erstes machbares Rezept
     }
     if (bestR != null) {
       let val = bestV / (1 + dist(p, b) / 30);
@@ -650,9 +666,10 @@ export function craftDemand(s, job, p) {
     if (!b.done || !def?.prod || (def.job ?? 'handwerk') !== job) continue;
     if (claimedBy(s, b, p) >= (def.workers ?? 1)) continue;
     if (b.staff === 'fest' && p?.post !== b.id) continue;
-    const r = def.prod.find((r, ri) => (b.mode == null || b.mode === ri) && Object.entries(r.in).every(([k, v]) => (g.stock[k] ?? 0) >= v + (k === 'holz' ? 2 : 0)));
-    if (!r) continue;
-    if (Object.keys(r.out).some((k) => (g.stock[k] ?? 0) < (b.mode != null ? (cap[k] ?? 999) : Math.min(cap[k] ?? 999, targetStock(s, k, n))) * 0.95)) c++;
+    if (!eduOk(b, p)) continue;
+    const feas = def.prod.filter((r, ri) => (b.mode == null || b.mode === ri) && Object.entries(r.in).every(([k, v]) => (g.stock[k] ?? 0) >= v + (k === 'holz' ? 2 : 0)));
+    const rs = BEST.has(b.type) ? feas : feas.slice(0, 1);
+    if (rs.some((r) => Object.keys(r.out).some((k) => (g.stock[k] ?? 0) < (b.mode != null ? (cap[k] ?? 999) : Math.min(cap[k] ?? 999, targetStock(s, k, n))) * 0.95))) c++;
   }
   return c;
 }
@@ -663,7 +680,7 @@ export function targetStock(s, k, n) {
     const hunters = s.game.people.filter((q) => q.status === 'member' && (q.job === 'jagen' || q.task?.job === 'jagen')).length;
     return k === 'waffen' ? Math.ceil(fighters + hunters + n * 0.25 + 3) : Math.ceil(fighters + n * 0.15 + 2);
   }
-  const t = { mehl: 12, brot: n * 3, gemuese: n * 2, lehm: 20, keramik: n * 0.8 + 4, bretter: 30, werkzeug: n * 0.6 + 3, leder: 8, stoff: 8, kleidung: n * 0.8 + 2, medizin: 4 + n * 0.2, bier: n * 0.8 + 4 };
+  const t = { maschinen: 12 + n * 0.15, eisen: 30, kohle: 30, erz: 24, buecher: 6 + n * 0.3, energie: 60, silizium: 16, chips: 30, treibstoff: 60, oel: 30, mehl: 12, brot: n * 3, gemuese: n * 2, lehm: 20, keramik: n * 0.8 + 4, bretter: 30, werkzeug: n * 0.6 + 3, leder: 8, stoff: 8, kleidung: n * 0.8 + 2, medizin: 4 + n * 0.2, bier: n * 0.8 + 4 };
   return t[k] ?? 20;
 }
 /** Fehlendes Rohmaterial für eine Werkstatt: welcher Sammeljob hilft? */
@@ -731,19 +748,23 @@ function startHeal(s, p) {
 }
 function startStudy(s, p, job) {
   const g = s.game;
-  const type = { forschen: 'schreibstube', lehren: 'schule', wache: 'wache', krieger: 'kaserne' }[job];
-  const list = g.buildings.filter((b) => b.done && b.type === type && claimedBy(s, b, p) < (D.buildings[type].workers ?? 1) && !(b.staff === 'fest' && p.post !== b.id));
+  const types = STUDY[job];
+  const type = types[0];
+  const list = g.buildings.filter((b) => b.done && types.includes(b.type) && claimedBy(s, b, p) < (D.buildings[b.type].workers ?? 1) && !(b.staff === 'fest' && p.post !== b.id) && eduOk(b, p));
   if (!list.length) {
     G.idle(s, p);
-    p.act = g.buildings.some((b) => b.type === type && b.staff === 'fest' && p.post !== b.id) ? `${D.buildings[type].name} ist fest besetzt` : g.buildings.some((b) => b.type === type) ? `Kein freier Platz (${D.buildings[type].name})` : `Braucht ein Gebäude: ${D.buildings[type].name}`;
+    p.act = g.buildings.some((b) => types.includes(b.type) && b.staff === 'fest' && p.post !== b.id) ? `${D.buildings[type].name} ist fest besetzt` : g.buildings.some((b) => types.includes(b.type)) ? `Kein freier Platz (${D.buildings[type].name})` : `Braucht ein Gebäude: ${D.buildings[type].name}`;
     return true;
   }
-  const b = list.find((x) => x.id === p.post) ?? G.nearestOf(p, list);
+  // Vorrang: eigener Posten, dann KI-Labor (wenn möglich), dann Universität, dann das nächste
+  const rank = (b) => (b.id === p.post ? 0 : b.type === 'ki_labor' ? 1 : b.type === 'universitaet' ? 2 : 3);
+  list.sort((a, b2) => rank(a) - rank(b2) || Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b2.x - p.x, b2.y - p.y));
+  const b = list[0];
   const patrol = job === 'wache' || job === 'krieger';
   p.task = { k: patrol ? 'patrol' : 'study', id: b.id, phase: 'go', job, left: patrol ? 0 : 4 };
   const sp = G.spotAround(s, b, p, 1, 1.5);
   p.path = G.pathTo(s, p, sp.x, sp.y);
-  p.act = { forschen: 'Geht in die Schreibstube', lehren: 'Geht zur Schule', wache: 'Geht zum Wachhaus', krieger: 'Geht zur Kaserne' }[job];
+  p.act = { forschen: `Geht in: ${D.buildings[b.type].name}`, lehren: 'Geht zur Schule', wache: 'Geht zum Wachhaus', krieger: 'Geht zur Kaserne' }[job];
   return true;
 }
 
@@ -765,7 +786,7 @@ export function actV(s, p, dt) {
         b.crop = { st: 'saat', g: 0 };
         p.act = 'Hat gesät';
       } else {
-        const amt = Math.round(cd.yield * ((g.stock.werkzeug ?? 0) >= 1 ? 1.15 : 1) * G.DF(s).work * (0.85 + rnd() * 0.3));
+        const amt = Math.round(cd.yield * ((g.stock.werkzeug ?? 0) >= 1 ? 1.15 : 1) * G.DF(s).work * I.cropMul(s) * (0.85 + rnd() * 0.3));
         b.crop = { st: 'brach', g: 0 };
         g.harvests++;
         p.carry = { res: cd.res, amt };
@@ -808,6 +829,7 @@ export function actV(s, p, dt) {
         for (const [k, v] of Object.entries(r.in)) inV += price(s, k) * v;
         earn(s, p, Math.max(value * 0.25, value - inV * 0.85));
       }
+      I.onCraft(s, b, def);
       b.active = false; G.markBuildingsDirty();
       p.task = null;
       return true;
@@ -847,7 +869,9 @@ export function actV(s, p, dt) {
       const m = workMul(s, p, 'study');
       if (t.job === 'forschen') {
         const lib = hasDone(s, 'bibliothek') ? 1.5 : 1;
-        g.wissen += dt * 0.3 * m * (0.6 + (p.edu ?? 0) / 100) * lib;
+        if (b.type === 'ki_labor') I.aiWork(s, p, dt, m);
+        else g.wissen += dt * 0.3 * m * (0.6 + (p.edu ?? 0) / 100) * lib * I.researchMul(s, b);
+        I.studyEdu(s, p, b, dt);
       } else b.taught = (b.taught ?? 0) + dt;
       t.left -= dt;
       if (t.left <= 0) p.task = null;
@@ -919,7 +943,7 @@ function economyDaily(s) {
     const supply = (g.stock[k] ?? 0) + 2;
     const f = clamp(Math.sqrt(demand / supply), E.minFactor, E.maxFactor);
     const old = e.prices[k] ?? base;
-    e.prices[k] = +(old * (1 - E.k) + base * f * E.k).toFixed(3);
+    e.prices[k] = +(old * (1 - E.k) + base * I.priceLevel(s) * f * E.k).toFixed(3);
     if (e.use[k] > 0.05) { idx += e.prices[k] / base; nIdx++; }
   }
   e.index = nIdx ? +(idx / nIdx * 100).toFixed(1) : 100;
@@ -1000,6 +1024,7 @@ export function debugBoost(s, opts = {}) {
   if (opts.finish) for (const b of g.buildings) if (!b.done) { b.done = true; b.progress = D.buildings[b.type].work; if (D.buildings[b.type].crop) b.crop = { st: 'brach', g: 0 }; G.markBuildingsDirty(); }
   if (opts.pred) for (let k = 0; k < 3; k++) { const kind = k === 2 ? 'baer' : 'wolf'; const x = g.camp.x + 4 + k * 1.5, y = g.camp.y + 2 + k; g.animals.push({ id: g.nextId++, kind, x, y, dir: 1, anim: 'idle', tx: x, ty: y, wait: 50, flee: 0, pred: true, home: { x: x + 15, y } }); }
   N.debug(s, opts);
+  I.debug(s, opts);
   if (opts.ripe) for (const b of g.buildings) if (b.crop && b.done) { b.crop = { st: 'saat', g: Math.random() }; if (Math.random() < 0.3) b.crop.st = 'reif'; G.markBuildingsDirty(); }
 }
 

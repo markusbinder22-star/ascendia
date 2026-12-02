@@ -891,3 +891,6 @@ export function carryTextures2(bake, R) {
   return t;
 }
 export { mixC };
+/** Dunkler, dichter Industrierauch (Hochofen, Fabrik, Kraftwerk …) – wird in art3.js gefüllt */
+export const DARK_SMOKE = new Set();
+export { P, poly, line, shadowIso, house, shed, groundPatch, barrel, woodpile, sack, stone, seeded, isoBlock };
