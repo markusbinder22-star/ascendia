@@ -1311,7 +1311,6 @@ async function refreshProvinces() {
 function releaseWave() {
   const w = app.renderer.wave;
   if (!w) return;
-  if (app.renderer.zoom > 1.1) app.renderer.setZoom(0.95, null, true);
   app.renderer.centerOn(w.x, w.y);
   updateMiniView();
   w.hold = false;

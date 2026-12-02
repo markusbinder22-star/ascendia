@@ -799,6 +799,7 @@ export class IsoRenderer {
     if (this._lastSnap) this._snapGap = Math.min(250, Math.max(60, (this._snapGap ?? 100) * 0.8 + (now - this._lastSnap) * 0.2));
     this._lastSnap = now;
     const seen = new Set();
+    let moved = false;
     for (const d of list) {
       seen.add(d.id);
       let e = this.ents.get(d.id);
@@ -806,12 +807,20 @@ export class IsoRenderer {
         e = this._makeEntity(d);
         this.ents.set(d.id, e);
         e.px = d.x; e.py = d.y;
-      } else {
-        e.px = e.x; e.py = e.y;
+        e.t0 = now;
+      } else if (d.x !== e.d.x || d.y !== e.d.y) {
+        // Neues Ziel: von der aktuellen Bildschirmposition aus weitergleiten
+        e.px = e.x; e.py = e.y; e.t0 = now;
+        moved = true;
       }
       if (e.d?.fc !== d.fc) e.fcHex = null;
       e.d = d;
-      e.t0 = now;
+    }
+    // Die Simulation rechnet in festen Schritten. Bei langsamer Spielzeit ändern sich die Positionen
+    // nur alle paar hundert Millisekunden: über genau diesen Abstand gleiten, sonst laufen Figuren ruckweise.
+    if (moved) {
+      if (this._lastMove) this._moveGap = Math.min(1200, Math.max(60, (this._moveGap ?? 100) * 0.5 + Math.min(1200, now - this._lastMove) * 0.5));
+      this._lastMove = now;
     }
     for (const [id, e] of this.ents) {
       if (seen.has(id)) continue;
@@ -886,7 +895,7 @@ export class IsoRenderer {
   _updateEntities() {
     if (!this.world || !this.ents.size) return;
     const now = performance.now();
-    const gap = this._snapGap ?? 100;
+    const gap = Math.max(this._snapGap ?? 100, this._moveGap ?? 100);
     for (const e of this.ents.values()) {
       const d = e.d;
       const t = Math.min(1, (now - e.t0) / gap);
