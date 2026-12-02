@@ -1772,6 +1772,7 @@ export function info(s) {
     stammDays: g.stammDays,
     sat: g.sat,
     techs: g.techs,
+    counts: g.counts,
     wissen: Math.floor(g.wissen ?? 0),
     research: g.research?.cur ?? null,
     fest: (g.fest?.until ?? 0) > absHours(s.time),

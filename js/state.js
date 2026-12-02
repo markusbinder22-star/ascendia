@@ -3,7 +3,7 @@
 
 export const SAVE_FORMAT = 'ascendia-save';
 export const SAVE_VERSION = 3;
-export const GAME_VERSION = '0.7.5';
+export const GAME_VERSION = '0.7.6';
 
 export const DAYS_PER_YEAR = 120; // 4 Jahreszeiten à 30 Tage
 export const SEASONS = ['Frühling', 'Sommer', 'Herbst', 'Winter'];

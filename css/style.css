@@ -333,3 +333,8 @@ table.goods th:first-child, table.goods td:first-child { text-align: left; }
 .modes { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 6px 0; }
 .modes button { font-size: 12px; padding: 3px 8px; }
 .modes button.on { background: var(--accent); color: #1a1410; border-color: var(--accent); font-weight: 600; }
+
+.lockhow { grid-column: 1 / -1; font-size: 11px; line-height: 1.35; color: var(--muted); background: var(--panel-2); border-radius: 6px; padding: 5px 7px; margin-top: 4px; text-align: left; }
+.lockhow b { color: var(--text, inherit); }
+.lockrow { margin-top: 4px; }
+.lockrow .bar { height: 4px; margin-top: 2px; }

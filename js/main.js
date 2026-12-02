@@ -680,6 +680,28 @@ function needBar(label, v) {
 }
 
 let peopleKey = '';
+const COUNT_HOW = { nahrung: 'Sammeln, Jagen, Fischen', holz: 'Holz fällen', stein: 'Steine brechen', lehm: 'Lehmgrube am Wasser bauen und besetzen', getreide: 'Getreidefeld anlegen und ernten, braucht Entdeckung Ackerbau', fasern: 'Gras/Fasern sammeln', felle: 'Jagen', krank: 'Kranke pflegen (Heilen)', kraeuter: 'Kräuter sammeln' };
+/** Wie kommt man an die fehlende Entdeckung/Forschung? HTML mit Fortschritt. */
+function lockHow(type) {
+  const def = app.data.buildings[type];
+  const k = def?.req;
+  if (!k || app.info?.techs?.[k]) return '';
+  const t = app.data.techs?.[k];
+  if (t) {
+    const c = app.info?.counts ?? {};
+    const rows = Object.entries(t.by ?? {}).map(([r, n]) => {
+      const have = Math.floor(Math.min(n, c[r] ?? 0));
+      const how = COUNT_HOW[r] ? ` <span class="hint">(${esc(COUNT_HOW[r])})</span>` : '';
+      return `<div class="lockrow">${have >= n ? '✓' : '○'} ${esc(app.data.counterNames?.[r] ?? r)}: <b>${have} / ${n}</b>${how}<div class="bar"><i style="width:${Math.round(have / n * 100)}%"></i></div></div>`;
+    }).join('');
+    const order = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land'];
+    const st = t.stage && order.indexOf(app.meta?.stage) < order.indexOf(t.stage) ? ` Ab Stufe ${esc({ stamm: 'Stamm', dorf: 'Dorf', stadt: 'Stadt', land: 'Land', sippe: 'Sippe' }[t.stage] ?? t.stage)}.` : '';
+    return `<div class="lockhow">Entdeckung durch Tun – kommt von selbst, sobald eure Leute genug davon gemacht haben:${st}${rows}</div>`;
+  }
+  const r = app.data.research?.[k];
+  if (r) return `<div class="lockhow"><b>Forschung ${esc(r.name)}</b>: ab Stufe Dorf eine Schreibstube bauen, Leute auf „Schreiben &amp; Forschen“ stellen und im Überblick → Wissen „Erforschen“ wählen.</div>`;
+  return '';
+}
 function gameLike() { return { stage: app.meta?.stage ?? 'einzelperson', game: { techs: app.info?.techs ?? {} } }; }
 function traitLine(p, short) {
   const t = p.tr;
@@ -855,6 +877,7 @@ function renderBuildMenu() {
       <span class="bn">${esc(d.name)}${count ? ` <span class="hint">(${count})</span>` : ''}</span>
       <span class="cost">${cost}</span>
       <span class="hint">${lock ? `🔒 ${esc(lock)}` : maxed ? `Höchstens ${d.max}×` : prod ? `${prod}` : d.line ? 'pro Feld · über mehrere Felder ziehen' : `Bauzeit ca. ${d.work} h`}</span>
+      ${lock && d.req && !lock.startsWith('Ab ') ? lockHow(k) : ''}
       <span class="bd">${esc(d.desc)}</span>
     </button>`;
   }).join('');
