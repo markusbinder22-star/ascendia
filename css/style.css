@@ -55,7 +55,7 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline
 #tileinfo {
   position: fixed; left: 12px; bottom: 12px; z-index: 10; width: 260px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 10px 12px; font-size: 13px; line-height: 1.5;
+  padding: 10px 12px; font-size: 13px; line-height: 1.5; overflow-y: auto; box-sizing: border-box;
 }
 #tileinfo h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
 #tileinfo .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0004; }

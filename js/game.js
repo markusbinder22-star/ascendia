@@ -170,7 +170,7 @@ function regrowDaily(s) {
 export function setupGame(s) {
   const w = s.world;
   s.time.hour ??= 8;
-  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); ensureExplored(s); N.ensure(s); return; }
+  if (s.game) { s.game.diff ??= 'normal'; V.ensureVillage(s); for (const p of s.game.people) if (p.name === 'Fremde/r') p.name = pickName(s); ensureExplored(s); N.ensure(s); return; }
   const diff = DIFFS.includes(s.settings?.diff) ? s.settings.diff : 'normal';
   const st = w.start;
   const camp = { x: st.x, y: st.y };
@@ -231,11 +231,23 @@ function plantStartBushes(s, want) {
   }
 }
 
-export function newPerson(s, x, y, player) {
+function pickName(s) {
   const g = s.game;
   const used = new Set(g.people.map((p) => p.name));
   const free = D.names.filter((n) => !used.has(n));
-  const name = free.length ? free[Math.floor(rnd() * free.length)] : 'Fremde/r';
+  let name = free.length ? free[Math.floor(rnd() * free.length)] : null;
+  for (let k = 0; !name && k < 200; k++) { // Namensliste erschöpft: aus Silben bauen
+    const A = ['Ka', 'Le', 'Mo', 'Ri', 'Sa', 'Tu', 'Wen', 'Fa', 'Gor', 'Hel', 'Ina', 'Jo', 'Lu', 'Ner', 'Ola', 'Pia', 'Ras', 'Til', 'Ul', 'Ves'];
+    const B = ['ra', 'no', 'lin', 'da', 'mir', 'ko', 'ta', 'rin', 'el', 'ma', 'dor', 'li', 'ven', 'sa', 'ru', 'nik'];
+    const c = A[Math.floor(rnd() * A.length)] + B[Math.floor(rnd() * B.length)];
+    if (!used.has(c)) name = c;
+  }
+  name ??= 'Fremde/r';
+  return name;
+}
+export function newPerson(s, x, y, player) {
+  const g = s.game;
+  const name = pickName(s);
   return {
     id: g.nextId++, name, player: !!player, status: 'member',
     x, y, dir: 1, anim: 'idle', act: 'Ruht',

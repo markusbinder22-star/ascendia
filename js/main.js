@@ -1222,6 +1222,19 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Linke Spalte: Personenliste endet immer über dem Feld-Info (keine Überlappung)
+function fitLeftColumn() {
+  const pe = $('people'), ti = $('tileinfo');
+  if (!pe || !ti) return;
+  if (window.innerWidth <= 720) { pe.style.maxHeight = ''; ti.style.maxHeight = ''; return; }
+  const top = 60, gap = 8, minPeople = 140;
+  ti.style.maxHeight = Math.max(160, window.innerHeight - top - minPeople - gap - 12) + 'px';
+  const tiH = ti.hidden ? 0 : ti.getBoundingClientRect().height;
+  pe.style.maxHeight = Math.max(minPeople, window.innerHeight - top - tiH - 12 - gap) + 'px';
+}
+if (window.ResizeObserver) new ResizeObserver(fitLeftColumn).observe($('tileinfo'));
+window.addEventListener('resize', fitLeftColumn);
+
 // Für Tests in der Browser-Konsole
 window.ascendia = app;
 
