@@ -517,6 +517,17 @@ export function capacity(s) {
     const st = D.buildings[b.type]?.storage;
     if (st) for (const [k, v] of Object.entries(st)) cap[k] += v;
   }
+  // Jedes weitere Werkstatt-Gebäude bringt eigenen Lagerplatz für seine Waren mit
+  const prodN = {};
+  for (const b of s.game.buildings) {
+    const pr = b.done && D.buildings[b.type]?.prod;
+    if (!pr) continue;
+    for (const k of new Set(pr.flatMap((r) => Object.keys(r.out)))) prodN[k] = (prodN[k] ?? 0) + 1;
+  }
+  for (const [k, n] of Object.entries(prodN)) {
+    const base = D.resources[k]?.base ?? 999;
+    if (n > 1 && base > 0 && base < 999) cap[k] += base * (n - 1);
+  }
   return cap;
 }
 function clampStock(s) {

@@ -453,6 +453,8 @@ function showTile(t) {
     }
     if (def.prod) {
       extra += def.prod.map((r) => `<div class="recipe">${Object.entries(r.in).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ') || 'aus dem Boden'} → ${Object.entries(r.out).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ')} <span class="hint">(${r.h} h)</span></div>`).join('');
+      const outs = [...new Set(def.prod.flatMap((r) => Object.keys(r.out)))].filter((k) => (app.data?.resources?.[k]?.base ?? 999) < 999 && app.data.resources[k].base > 0);
+      if (outs.length) extra += `<div class="hint">Lager: jedes weitere Gebäude dieser Art bringt Platz für ${outs.map((k) => `+${app.data.resources[k].base} ${resIcon(k)}`).join(', ')}.</div>`;
       const wk = app.info.people.filter((p) => p.act && p.act.includes(def.name));
       extra += `<div class="grow">${bld.a ? '🔥 arbeitet gerade' : 'steht still'}${wk.length ? ' · ' + wk.map((p) => esc(p.name)).join(', ') : ''} · Arbeit: ${esc(app.data.jobs[def.job ?? 'handwerk']?.name ?? '')}</div>`;
     } else if (def.job) extra += `<div class="grow">Arbeit: ${esc(app.data.jobs[def.job]?.name ?? def.job)}${def.workers ? ` · ${def.workers} Plätze` : ''}</div>`;
