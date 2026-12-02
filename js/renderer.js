@@ -982,9 +982,14 @@ export class IsoRenderer {
     const dirty = new Set();
     const seen = new Set();
     const chunkOfB = (b) => this.chunkGrid[Math.floor(b.y / CHUNK) * this.chunkW + Math.floor(b.x / CHUNK)];
+    const wave = this.wave;
     for (const b of list) {
       seen.add(b.id);
       const old = this.bmap.get(b.id);
+      if (wave && old && (wave.pending.has(b.id) || old.type !== b.type || old.nc !== b.nc || old.v !== b.v) && Math.hypot(b.x - wave.x, b.y - wave.y) > wave.r) {
+        wave.pending.set(b.id, { ...b }); // wird umgebaut, sobald die Welle hier ankommt
+        continue;
+      }
       if (!old || old.done !== b.done || old.type !== b.type || old.v !== b.v || old.u !== b.u || old.nc !== b.nc) {
         dirty.add(chunkOfB(b));
         this.bmap.set(b.id, { ...b });
@@ -1181,6 +1186,7 @@ export class IsoRenderer {
     const now = performance.now();
     const W = this.app.screen.width, H = this.app.screen.height;
     const dt = Math.min(0.05, this.app.ticker.deltaMS / 1000);
+    if (this.wave || this.waveFx?.length) this._animateWave(dt);
     // Tageslicht
     let col = this._dayColor(this.env.hour);
     const wk = this.env.weather;
@@ -1273,6 +1279,89 @@ export class IsoRenderer {
   }
 
   // ---------- Overlay: Hover & Auswahl ----------
+  // ---------- Welle des Fortschritts (Stufenaufstieg) ----------
+  startWave(x, y) {
+    if (!this.world) return;
+    const w = this.world;
+    const max = Math.max(Math.hypot(x, y), Math.hypot(w.w - x, y), Math.hypot(x, w.h - y), Math.hypot(w.w - x, w.h - y)) + 4;
+    this.wave = { x, y, r: 0, max, hold: true, pending: new Map() };
+    if (!this.waveG) {
+      this.waveG = new PIXI.Graphics();
+      this.waveG.blendMode = PIXI.BLEND_MODES.ADD;
+      this.waveLayer = new PIXI.Container();
+      this.camera.addChild(this.waveG, this.waveLayer);
+    }
+    this.waveFx ??= [];
+  }
+  _animateWave(dt) {
+    const wv = this.wave;
+    if (wv && !wv.hold) {
+      wv.r += dt * (9 + wv.r * 0.35); // langsam los, dann immer schneller über die Karte
+      const dirty = new Set();
+      for (const [id, b] of wv.pending) {
+        if (Math.hypot(b.x - wv.x, b.y - wv.y) > wv.r) continue;
+        wv.pending.delete(id);
+        if (!this.bmap.has(id)) continue;
+        this.bmap.set(id, b);
+        const c = this.chunkGrid[Math.floor(b.y / CHUNK) * this.chunkW + Math.floor(b.x / CHUNK)];
+        if (c) dirty.add(c);
+        if (c?.node.visible) this._waveBurst(b.x, b.y);
+      }
+      for (const c of dirty) if (c.built) this._fillChunk(c);
+      if (wv.r > wv.max && !wv.pending.size) { this.wave = null; this.waveG.clear(); }
+    }
+    const g = this.waveG;
+    if (this.wave && !this.wave.hold) {
+      const r = this.wave.r, k = Math.max(0, 1 - r / this.wave.max);
+      const c = this.tileToScreen(this.wave.x, this.wave.y, this.tileHeightPx(Math.round(this.wave.x), Math.round(this.wave.y)));
+      const rx = (TW / 2) * Math.SQRT2, ry = (TH / 2) * Math.SQRT2;
+      g.clear();
+      // Lichtband mit weichem Rand, innen ein schwacher Nachglanz
+      for (const [dr, wdt, a, col] of [[-5, 40, 0.05, 0xffb050], [-2.2, 26, 0.1, 0xffc870], [-0.8, 14, 0.2, 0xffdc90], [0, 5, 0.55, 0xfff4d0]]) {
+        const rr = Math.max(0.1, r + dr);
+        g.lineStyle(wdt / Math.max(0.35, this.zoom), col, a * (0.35 + 0.65 * k));
+        g.drawEllipse(c.x, c.y, rr * rx, rr * ry);
+      }
+      g.lineStyle(0);
+    } else if (g && !this.wave) g.clear();
+    // Funken und Staub an umgebauten Gebäuden
+    for (let i = this.waveFx.length - 1; i >= 0; i--) {
+      const f = this.waveFx[i];
+      f.t += dt;
+      const p = f.t / f.life;
+      if (p >= 1) { f.sp.destroy(); this.waveFx.splice(i, 1); continue; }
+      f.sp.x += f.vx * dt; f.sp.y += f.vy * dt; f.vy += f.g * dt;
+      f.sp.alpha = f.a * (p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85);
+      if (f.grow) f.sp.scale.set(f.s0 + f.grow * p);
+    }
+  }
+  _waveBurst(x, y) {
+    if (this.waveFx.length > 260) return;
+    const i = y * this.world.w + x;
+    const c = this.tileToScreen(x, y, this.centerH[i]);
+    const glow = new PIXI.Sprite(this.glowTex);
+    glow.anchor.set(0.5); glow.blendMode = PIXI.BLEND_MODES.ADD; glow.tint = 0xffe0a0;
+    glow.position.set(c.x, c.y - 14); glow.scale.set(0.35);
+    this.waveLayer.addChild(glow);
+    this.waveFx.push({ sp: glow, t: 0, life: 0.9, vx: 0, vy: -6, g: 0, a: 1, s0: 0.35, grow: 0.5 });
+    for (let k = 0; k < 6; k++) {
+      const d = new PIXI.Sprite(this.smokeTex);
+      d.anchor.set(0.5); d.tint = 0xd8c8a8;
+      d.position.set(c.x + (Math.random() - 0.5) * 24, c.y - 2 + (Math.random() - 0.5) * 8);
+      d.scale.set(0.5 + Math.random() * 0.4);
+      this.waveLayer.addChild(d);
+      this.waveFx.push({ sp: d, t: 0, life: 1.1 + Math.random() * 0.6, vx: (Math.random() - 0.5) * 20, vy: -10 - Math.random() * 12, g: 4, a: 0.55, s0: 0.5, grow: 0.9 });
+    }
+    for (let k = 0; k < 10; k++) {
+      const sp = new PIXI.Sprite(this.glowTex);
+      sp.anchor.set(0.5); sp.blendMode = PIXI.BLEND_MODES.ADD; sp.tint = 0xfff0b0;
+      sp.position.set(c.x + (Math.random() - 0.5) * 16, c.y - 10 - Math.random() * 14);
+      sp.scale.set(0.05 + Math.random() * 0.04);
+      this.waveLayer.addChild(sp);
+      this.waveFx.push({ sp, t: 0, life: 0.8 + Math.random() * 0.7, vx: (Math.random() - 0.5) * 50, vy: -30 - Math.random() * 40, g: 60, a: 1 });
+    }
+  }
+
   /** Provinzkarte: Grenzen, Einfärbung nach Besitzer und Namen. null blendet sie aus. */
   setProvinces(data) {
     const L = this.provLayer;

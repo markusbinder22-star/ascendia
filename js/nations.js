@@ -102,6 +102,7 @@ function buildVillage(s, n) {
   for (let k = 0; k < 4; k++) spawnForeign(s, n, 'v', n.x + Math.round(rnd() * 4 - 2), n.y + Math.round(rnd() * 4 - 2));
 }
 
+export function relevel(s) { for (const n of s.game.nations ?? []) setLevel(s, n); }
 function setLevel(s, n) {
   const lvl = n.rel === 'annexed' ? Math.max(1, nationLevel(s)) : nationLevel(s);
   if (n.lvl === lvl) return;

@@ -980,7 +980,7 @@ export function debugBoost(s, opts = {}) {
   if (opts.techs) { for (const k of Object.keys(D.techs ?? {})) g.techs[k] = true; }
   if (opts.research) { for (const k of Object.keys(D.research ?? {})) g.techs[k] = true; }
   if (opts.wissen) g.wissen += opts.wissen;
-  if (opts.stage) s.stage = opts.stage;
+  if (opts.stage && opts.stage !== s.stage) { s.stage = opts.stage; G.modernize(s); }
   if (opts.hour != null) s.time.hour = opts.hour;
   if (opts.day != null) s.time.day = opts.day;
   if (opts.finish) for (const b of g.buildings) if (!b.done) { b.done = true; b.progress = D.buildings[b.type].work; if (D.buildings[b.type].crop) b.crop = { st: 'brach', g: 0 }; G.markBuildingsDirty(); }

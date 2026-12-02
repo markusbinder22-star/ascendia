@@ -19,6 +19,8 @@ Vom Einzelnen zur Superintelligenz: ein Zivilisations-Strategiespiel, das komple
 - **Gesetze:** Abgabenordnung, Wehrpflicht, Schulpflicht, Armenfürsorge, Zunftordnung, Marktfreiheit, Landrecht, Gerichtsbarkeit, Festtage – jedes mit Vor- und Nachteilen für die Schichten.
 - **Steuer je Schicht** (Bauern, Handwerker, Gelehrte, Elite) und **Staatshaushalt** mit Einnahmen (Steuern, Provinzen, Tribut, Handel) und Ausgaben (Löhne, Sold, Gesetze).
 
+**Seit v0.7.1: Welle des Fortschritts.** Beim Aufstieg in eine neue Stufe läuft eine leuchtende Welle vom Lager über die ganze Karte. Wo sie vorbeikommt, bauen sich Gebäude kostenlos auf den neuen Stand um (Hecke → Palisade → Steinmauer, Laubhütte → Hütte → Lehmhaus → Fachwerkhaus), auch die Dörfer der Nachbarn.
+
 Testabkürzungen (Browser-Konsole, F12), z. B. direkt in die Stadt mit allen Forschungen und Kontakt zu allen Völkern:
 `ascendia.worker.postMessage({type:'debug', people:45, stage:'stadt', techs:true, research:true, meet:true})`
 Weitere Schalter: `war:true` (ein Volk erklärt Krieg und schickt sofort Krieger), `ally:true`, `vassal:true`, `soldiers:8` (8 Leute werden Krieger), `finish:true` (Baustellen fertig), `stage:'land'`.

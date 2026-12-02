@@ -649,6 +649,31 @@ function leave(s, p, text, kind = 'left') {
 
 // ---------- Stufen ----------
 function checkStage(s) {
+  const before = s.stage;
+  checkStageInner(s);
+  if (s.stage !== before) modernize(s);
+}
+/** Modernisierungs-Welle: beim Aufstieg bauen sich alle Bauten auf den Stand der neuen Stufe um
+ *  (Hecke → Palisade → Mauer, Hütte → Lehmhaus → Fachwerk), kostenlos. Die Oberfläche zeigt das als Welle vom Lager aus. */
+export function modernize(s) {
+  const g = s.game;
+  let n = 0;
+  for (const b of g.buildings) {
+    if (!b.done) continue;
+    for (let k = 0; k < 3; k++) {
+      const to = D.buildings[b.type]?.upgrade;
+      if (!to || !D.buildings[to] || V.lockReason(s, to)) break;
+      b.type = to; b.from = null; b.progress = D.buildings[to].work ?? 0; b.unpaid = false;
+      if (D.buildings[to].line) b.seg = 1;
+      n++;
+    }
+  }
+  N.relevel(s);
+  dirtyBuildings = true;
+  updateAttract(s);
+  pushEvent('wave', n ? `Die Welle des Fortschritts zieht über euer Land: ${n} Bauten werden auf den neuen Stand gebracht.` : null, { x: g.camp.x, y: g.camp.y, n });
+}
+function checkStageInner(s) {
   const g = s.game;
   const n = members(s).length;
   if (s.stage === 'einzelperson' && n >= 2) {

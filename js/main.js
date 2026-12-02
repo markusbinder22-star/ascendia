@@ -136,9 +136,11 @@ function onWorkerMessage(e) {
       if (m.fog) { app.renderer.applyFog(m.fog); app.miniDirty = true; if (app.provOn) app.provDirty = true; }
       if (app.provDirty && performance.now() - (app.provAt ?? 0) > 3000) { app.provDirty = false; refreshProvinces(); }
       if (app.miniDirty && performance.now() - (app.miniAt ?? 0) > 1500) { app.miniDirty = false; app.miniAt = performance.now(); app.mini = drawMinimap($('minimap'), app.world, app.biomes); }
+      for (const ev of m.events) if (ev.k === 'wave') app.renderer.startWave(ev.x, ev.y);
       if (m.buildings) { app.buildings = m.buildings; app.renderer.setBuildings(m.buildings); app.renderer._placeGhost(); }
       if (m.info) applyInfo(m.info);
       for (const ev of m.events) onGameEvent(ev);
+      if (app.renderer.wave?.hold && $('stagebox').hidden) releaseWave();
       updateHud();
       break;
     case 'reply': {
@@ -291,7 +293,7 @@ function bindUi() {
   document.querySelectorAll('.ov-tabs button').forEach((b) => { b.onclick = () => openOverview(b.dataset.ov); });
   $('paused').onclick = () => setSpeed(app.lastSpeed || 1);
   $('tip-close').onclick = () => { $('tipbox').hidden = true; };
-  $('stage-ok').onclick = () => { $('stagebox').hidden = true; setSpeed(app.lastSpeed || 1); };
+  $('stage-ok').onclick = () => { $('stagebox').hidden = true; setSpeed(app.lastSpeed || 1); if (app.renderer.wave?.hold) releaseWave(); };
   $('in-quality').onchange = (e) => {
     try { localStorage.setItem('ascendia.quality', e.target.value); } catch { /* egal */ }
     app.renderer.setQuality(e.target.value);
@@ -1000,6 +1002,7 @@ function onGameEvent(ev) {
       saveCurrent('milestone', `${stageName(ev.stage)} erreicht – Jahr ${app.meta.time.year}`, null, true);
       break;
     }
+    case 'wave': if (ev.text) logEvent(ev.text, 'good'); break;
     case 'autosave': saveCurrent('auto', `Autosave Jahr ${app.meta.time.year}, Tag ${(app.meta.time.day % DAYS_PER_YEAR) + 1}`, null, true); break;
     case 'yearEnd': if (app.meta.time.year % 3 === 0) maybeRemindExport(); break;
   }
@@ -1302,4 +1305,14 @@ async function refreshProvinces() {
   app.provAt = performance.now();
   const d = await request({ type: 'provinces' });
   if (app.provOn && d) app.renderer.setProvinces(d);
+}
+
+/** Welle des Fortschritts starten, sobald das Stufen-Fenster zu ist: Kamera aufs Lager, etwas herauszoomen */
+function releaseWave() {
+  const w = app.renderer.wave;
+  if (!w) return;
+  if (app.renderer.zoom > 1.1) app.renderer.setZoom(0.95, null, true);
+  app.renderer.centerOn(w.x, w.y);
+  updateMiniView();
+  w.hold = false;
 }
