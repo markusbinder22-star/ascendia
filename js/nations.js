@@ -596,7 +596,8 @@ function diplo(s, n, c) {
       return `${ucf(F(n, 'nom'))} ${isPl(n) ? 'lehnen' : 'lehnt'} ab. Sie fühlen sich stärker. Wehrt ihre Angriffe ab oder besiegt sie, dann sind sie bereit.`;
     }
     case 'attack': {
-      if (n.rel !== 'war') return 'Erst den Krieg erklären.';
+      const why = attackBlock(s, n);
+      if (why) return why;
       return startCampaign(s, n);
     }
   }
@@ -611,8 +612,25 @@ function spawnTrader(s, n) {
 
 const REL_NAME = { peace: 'Frieden', pact: 'Handelsabkommen', ally: 'Bündnis', war: 'Krieg', vassal: 'Vasall', annexed: 'eingegliedert' };
 const PERS_NAME = { friendly: 'freundlich', neutral: 'zurückhaltend', proud: 'stolz', aggressive: 'kriegerisch' };
+/** Warum (noch) nicht angegriffen werden kann – null = Angriff möglich */
+export function attackBlock(s, n) {
+  const g = s.game;
+  if (n.rel !== 'war') return 'Erst den Krieg erklären.';
+  if (g.campaign) return `Eure Krieger sind schon unterwegs (Feldzug gegen ${g.nations[g.campaign.nat].name}).`;
+  if (!soldiers(s).length) {
+    if (!g.techs.bronzeguss) return 'Braucht die Forschung Bronzeguss, dann eine Kaserne und Krieger.';
+    if (!V.hasDone(s, 'kaserne')) return 'Braucht eine fertige Kaserne (Bauen → Kaserne), dann Krieger anwerben.';
+    return 'Ihr habt keine Krieger. Überblick → Nachbarn → „＋ Krieger anwerben“.';
+  }
+  if (!homeSoldiers(s).some((p) => p.health >= 40)) return 'Keine einsatzbereiten Krieger zuhause (verletzt oder unterwegs).';
+  if (!n.reach && !V.hasDone(s, 'hafen')) return 'Nur über das Meer erreichbar: braucht einen Hafen.';
+  return null;
+}
 export function natBrief(s) {
-  return (s.game.nations ?? []).map((n) => n.known ? { name: n.name, rel: n.rel, relName: REL_NAME[n.rel], att: Math.round(n.att) } : null);
+  return (s.game.nations ?? []).map((n) => n.known ? {
+    name: n.name, rel: n.rel, relName: REL_NAME[n.rel], att: Math.round(n.att),
+    ...(n.rel === 'war' ? { atkWhy: attackBlock(s, n), power: Math.round(soldierPower(s, homeSoldiers(s).filter((p) => p.health >= 40)) * 10) / 10, def: Math.round(nationDefense(n)), camp: s.game.campaign?.nat === n.i } : {}),
+  } : null);
 }
 export function nationsInfo(s) {
   const g = s.game;
@@ -622,7 +640,7 @@ export function nationsInfo(s) {
   return {
     list: g.nations.map((n) => n.known ? {
       i: n.i, name: n.name, color: n.color, pers: PERS_NAME[n.pers], rel: n.rel, relName: REL_NAME[n.rel], att: Math.round(n.att), pop: Math.round(n.pop), army: Math.round(n.army * 10) / 10,
-      def: Math.round(nationDefense(n)), dir: G.dirName(n.x - g.camp.x, n.y - g.camp.y), dist: Math.round(Math.hypot(n.x - g.camp.x, n.y - g.camp.y)), reach: n.reach,
+      def: Math.round(nationDefense(n)), atkWhy: n.rel === 'war' ? attackBlock(s, n) : null, dir: G.dirName(n.x - g.camp.x, n.y - g.camp.y), dist: Math.round(Math.hypot(n.x - g.camp.x, n.y - g.camp.y)), reach: n.reach,
       likes: n.likes, has: n.has, trades: MAX_TRADES(n) - n.trades, offers: n.rel === 'war' ? [] : offers(s, n), x: n.x, y: n.y,
       giftReady: now(s) - n.lastGift >= 72,
     } : { i: n.i, unknown: true }).filter((n) => !n.unknown),
