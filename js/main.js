@@ -470,7 +470,7 @@ function showTile(t) {
       extra += `<div class="modes"><span class="hint">Besetzung:</span><button data-staff="auto" class="${bld.sf ? '' : 'on'}">Selbstständig</button><button data-staff="fest" class="${bld.sf ? 'on' : ''}">Nur fest Eingeteilte</button><button data-assign="1">＋ Person einteilen</button>${fixed ? '<button data-assign="-1">− abziehen</button>' : ''}</div>
         <div class="grow">${ppl.length ? ppl.map((p) => `${p.post === bld.id ? '📌 ' : ''}${esc(p.name)}`).join(', ') : 'Gerade arbeitet hier niemand'}${fixed ? ` · ${fixed} fest eingeteilt` : ''} · ${esc(app.data.jobs[job]?.name ?? job)}</div>`;
     }
-    if (bld.done && bld.type === 'kaserne' && app.buildings.some((b) => b.type === 'waffenschmiede' && b.done)) {
+    if (bld.done && bld.type === 'kaserne' && app.buildings.some((b) => b.type === 'waffenschmiede' && b.done && b.nat == null)) {
       extra += `<div class="modes"><span class="hint">Ausrüstung:</span><button data-arms="" class="${app.info.armsPref ? '' : 'on'}">⚙ Selbstständig</button><button data-arms="waffen" class="${app.info.armsPref === 'waffen' ? 'on' : ''}">🏹 mehr Waffen</button><button data-arms="schilde" class="${app.info.armsPref === 'schilde' ? 'on' : ''}">🛡️ mehr Schilde</button></div>`;
     }
     if (def.beds) extra += `<div class="grow">${def.beds} Schlafplätze</div>`;
@@ -488,7 +488,7 @@ function showTile(t) {
       const to = app.data.buildings[def.upgrade];
       const lock = lockReason(gameLike(), def.upgrade);
       const cost = Object.entries(to.cost).map(([r, v]) => `${v} ${resIcon(r)}`).join(' ');
-      const n = def.line ? app.buildings.filter((x) => x.type === bld.type && x.done).length : 0;
+      const n = def.line ? app.buildings.filter((x) => x.type === bld.type && x.done && x.nat == null).length : 0;
       up = lock ? `<div class="grow">⬆ Ausbau zu ${esc(to.name)}: 🔒 ${esc(lock)}</div>`
         : `<div class="actions"><button data-up="${bld.id}">⬆ Zu ${esc(to.name)} ausbauen <span class="hint">(${cost}${def.line ? ' pro Feld' : ''})</span></button>${n > 1 ? `<button data-upall="${bld.id}">Alle ${n} Felder ausbauen</button>` : ''}</div>`;
     }
@@ -641,7 +641,7 @@ function applyInfo(info) {
   if (!$('attract-pop').hidden) renderAttract();
   const village = VSTAGES.includes(app.meta?.stage);
   $('btn-sat').hidden = !village;
-  $('btn-overview').hidden = !village;
+  $('btn-overview').hidden = false;
   $('btn-money').hidden = !info.econ;
   if (village) {
     const t = info.sat?.total ?? 0;
@@ -667,7 +667,7 @@ function renderStock() {
   const parts = Object.keys(R).filter((k) => BASIC.includes(k) || (i.stock[k] ?? 0) > 0).map((k) => {
     const v = i.stock[k] ?? 0;
     const cap = i.cap[k] < 900 ? `<span class="cap">/${i.cap[k]}</span>` : '';
-    const low = (k === 'nahrung' && i.foodDays < 2) || (k === 'holz' && v < 3 && app.buildings.some((b) => b.type === 'feuerstelle' && b.done));
+    const low = (k === 'nahrung' && i.foodDays < 2) || (k === 'holz' && v < 3 && app.buildings.some((b) => b.type === 'feuerstelle' && b.done && b.nat == null));
     return `<span class="res${low ? ' low' : ''}" title="${R[k].name}: ${R[k].hint}${k === 'nahrung' ? ` · reicht ca. ${i.foodDays} Tage` : ''}">${resIcon(k)} ${v}${cap}</span>`;
   });
   const html = parts.join('');
@@ -690,7 +690,7 @@ function lockHow(type) {
   if (t) {
     const c = app.info?.counts ?? {};
     const rows = Object.entries(t.by ?? {}).map(([r, n]) => {
-      const have = Math.floor(Math.min(n, c[r] ?? 0));
+      const have = Math.max(0, Math.floor(Math.min(n, c[r] ?? 0)));
       const how = COUNT_HOW[r] ? ` <span class="hint">(${esc(COUNT_HOW[r])})</span>` : '';
       return `<div class="lockrow">${have >= n ? '✓' : '○'} ${esc(app.data.counterNames?.[r] ?? r)}: <b>${have} / ${n}</b>${how}<div class="bar"><i style="width:${Math.round(have / n * 100)}%"></i></div></div>`;
     }).join('');
@@ -770,14 +770,16 @@ function renderPeople(force) {
   $('ui-people-count').textContent = `${i.members} ${i.members === 1 ? 'Person' : 'Personen'}${kids ? ` (${kids} Kinder)` : ''}${i.sick ? ` · ${i.sick} krank` : ''}`;
   const st = app.meta?.stage;
   let prog = '';
-  if (st === 'einzelperson') prog = `Ziel: Wanderer anlocken. Sie kommen ab Attraktivität ${i.minAttract}.`;
-  else if (st === 'sippe') prog = i.members < i.stammNeed ? `Sippe: ${i.members} von ${i.stammNeed} Menschen für einen Stamm.` : `Stamm in ${Math.max(0, i.stammDaysNeed - i.stammDays)} Tagen, wenn alle gut versorgt bleiben.`;
-  else if (i.next) {
-    const miss = i.next.filter((r) => !r.ok);
-    prog = `${{ stamm: 'Zum Dorf', dorf: 'Zur Stadt', stadt: 'Zum Land', land: 'Zum Imperium', imperium: 'Zur planetaren Zivilisation' }[st] ?? 'Weiter'}: ${miss.length ? 'noch ' + miss.map((r) => r.label + (r.have ? ` (${r.have})` : '')).join(', ') : 'fast geschafft'} · <a href="#" id="lnk-next">Details</a>`;
+  if (i.next?.length) {
+    const done = i.next.filter((r) => r.ok).length;
+    const rows = i.next.length > 5 ? i.next.filter((r) => !r.ok) : i.next;
+    const hidden = i.next.length - rows.length;
+    prog = `<div class="goal-head"><span>Ziel: <b>${STAGE_NAME[i.nextKey] ?? 'Nächste Stufe'}</b></span><span>${done} / ${i.next.length}</span></div>
+      <div class="bar goal-bar"><i style="width:${Math.round(done / i.next.length * 100)}%"></i></div>
+      <ul class="goal">${rows.map((r) => `<li class="${r.ok ? 'ok' : ''}"${r.how ? ` title="${esc(r.how)}"` : ''}><span class="gi">${r.ok ? '✓' : '○'}</span><span>${esc(r.label)}${r.have ? ` <em>${esc(r.have)}</em>` : ''}</span></li>`).join('')}${hidden ? `<li class="ok"><span class="gi">✓</span><span>${hidden} weitere erfüllt</span></li>` : ''}</ul>
+      <a href="#" id="lnk-next">Details &amp; Tipps (U)</a>${st === 'land' ? ` · <a href="#" id="lnk-land">Provinzen</a>` : ''}${i.war?.length ? `<div class="warn">⚔ Krieg mit ${esc(i.war.join(', '))}</div>` : ''}`;
   } else if (st === 'planetar' || st === 'superintelligenz') prog = `${st === 'planetar' ? 'Planetare Zivilisation' : 'Superintelligenz erreicht!'} · <a href="#" id="lnk-fut">Zukunft: Raumfahrt & KI</a>`;
   else if (st === 'land') prog = `Land erreicht!${i.war?.length ? ` ⚔ Krieg mit ${i.war.join(', ')}` : ''} · <a href="#" id="lnk-land">Provinzen & Gesetze</a>`;
-  else if (st === 'dorf') prog = 'Dorf erreicht. Die Stadt folgt im nächsten Update.';
   if ($('stage-progress').innerHTML !== prog) {
     $('stage-progress').innerHTML = prog;
     $('lnk-next')?.addEventListener('click', (e) => { e.preventDefault(); openOverview('ziel'); });
@@ -842,51 +844,123 @@ async function ensureThumbs() {
 }
 
 let buildCat = 'alle';
+let buildView = 'bald'; // jetzt | bald | alle
+function stIdx(k) { return ALLSTAGES.indexOf(k); }
+/** Fehlende Forschungen bis k, in Reihenfolge (Vorgänger zuerst) */
+function researchChain(k, out = [], seen = new Set()) {
+  if (seen.has(k)) return out;
+  seen.add(k);
+  const r = app.data.research?.[k];
+  if (!r || app.info?.techs?.[k]) return out;
+  for (const n of r.needs ?? []) researchChain(n, out, seen);
+  out.push(k);
+  return out;
+}
+/** Voraussetzungen eines Gebäudes: Zeilen mit ✓/○, Platz-Hinweise, Nähe zur Freischaltung */
+function buildReqs(k) {
+  const d = app.data.buildings[k];
+  const techs = app.info?.techs ?? {};
+  const ci = stIdx(app.meta?.stage ?? 'einzelperson');
+  const rows = [];
+  let need = ci, chain = 0;
+  const stageRow = (st, why) => {
+    if (!st) return;
+    const ok = ci >= stIdx(st);
+    if (!rows.some((r) => r.stage === st)) rows.push({ stage: st, ok, label: `Stufe ${STAGE_NAME[st]}${why ? ` <span class="hint">(${why})</span>` : ''}` });
+    need = Math.max(need, stIdx(st));
+  };
+  stageRow(d.stage);
+  let discHow = '';
+  const t = d.req && app.data.techs?.[d.req];
+  if (t) {
+    stageRow(t.stage, `für Entdeckungen`);
+    const ok = !!techs[d.req];
+    rows.push({ ok, label: `Entdeckung <b>${esc(t.name)}</b>` });
+    if (!ok) discHow = lockHow(k);
+  } else if (d.req && app.data.research?.[d.req]) {
+    const ch = researchChain(d.req);
+    if (ch.length || !techs[d.req]) {
+      stageRow('dorf', 'Forschung');
+      const hasDesk = app.buildings.some((b) => b.type === 'schreibstube' && b.done && b.nat == null);
+      rows.push({ ok: hasDesk, label: 'Schreibstube mit Forschern' });
+    }
+    if (!ch.length) rows.push({ ok: true, label: `Forschung <b>${esc(app.data.research[d.req].name)}</b>` });
+    for (const r of ch) {
+      const R = app.data.research[r];
+      chain += R.cost;
+      rows.push({ ok: false, label: `Forschung <b>${esc(R.name)}</b> <span class="hint">(${R.cost} Wissen${r === d.req ? '' : ', Vorstufe'})</span>` });
+    }
+  }
+  const from = Object.entries(app.data.buildings).filter(([, o]) => o.upgrade === k).map(([, o]) => o.name);
+  const place = [];
+  if (d.shore) place.push('direkt am Wasser');
+  if (d.nearWater) place.push(`höchstens ${d.nearWater} Felder von Fluss, See oder Sumpf`);
+  if (d.nearRock) place.push(`höchstens ${d.nearRock} Felder von Hügeln, Bergen oder Felsen`);
+  if (d.minEdu) place.push(`Arbeiter mit Bildung ab ${d.minEdu}`);
+  if (d.workers && d.job) place.push(`${d.workers} × ${app.data.jobs?.[d.job]?.name ?? d.job}`);
+  const locked = rows.some((r) => !r.ok);
+  const researchMissing = rows.filter((r) => !r.ok && r.label.startsWith('Forschung')).length;
+  return { rows, locked, discHow, from, place, near: need <= ci + 2 && researchMissing <= 2, rank: need * 10000 + chain };
+}
+function reqBox(q) {
+  const rows = q.rows.length
+    ? q.rows.map((r) => `<div class="rq${r.ok ? ' ok' : ''}"><span class="gi">${r.ok ? '✓' : '○'}</span><span>${r.label}</span></div>`).join('')
+    : '<div class="rq ok"><span class="gi">✓</span><span>Keine Voraussetzungen, nur Rohstoffe</span></div>';
+  const extra = [q.from.length ? `⤴ Auch als Ausbau von ${esc(q.from.join(', '))}` : '', q.place.length ? `📍 ${esc(q.place.join(' · '))}` : ''].filter(Boolean).map((x) => `<div class="rq info">${x}</div>`).join('');
+  return `<div class="reqbox${q.locked ? ' lk' : ''}"><div class="rqh">${q.locked ? 'Benötigt' : 'Voraussetzungen'}</div>${rows}${extra}</div>${q.discHow}`;
+}
 function renderBuildMenu() {
   const B = app.data.buildings, R = app.data.resources;
   const stock = app.info?.stock ?? {};
-  const gl = gameLike();
-  const village = VSTAGES.includes(gl.stage);
   let types = Object.keys(B).filter((k) => B[k].buildable !== false && !k.includes(':'));
-  // Gebäude späterer Stufen erst zeigen, wenn die Stufe davor erreicht ist
-  types = types.filter((k) => (!B[k].stage && !B[k].req) || village);
   const cats = app.data.categories ?? {};
-  const tabsHtml = village ? [['alle', 'Alle'], ...Object.entries(cats)].map(([k, n]) => `<button data-cat="${k}" class="${k === buildCat ? 'on' : ''}">${n}</button>`).join('') : '';
+  const q = Object.fromEntries(types.map((k) => [k, buildReqs(k)]));
+  const nLocked = types.filter((k) => q[k].locked).length;
+  const nNear = types.filter((k) => q[k].locked && q[k].near).length;
+  const tabsHtml = [['alle', 'Alle'], ...Object.entries(cats)].map(([k, n]) => `<button data-cat="${k}" class="${k === buildCat ? 'on' : ''}">${n}</button>`).join('')
+    + `<span class="bview">${[['jetzt', 'Baubar'], ['bald', `+ Nächste (${nNear})`], ['alle', `Ganzer Bauplan (${nLocked})`]].map(([k, n]) => `<button data-view="${k}" class="${k === buildView ? 'on' : ''}">${n}</button>`).join('')}</span>`;
   if ($('build-tabs').dataset.html !== tabsHtml) {
     $('build-tabs').dataset.html = tabsHtml;
     $('build-tabs').innerHTML = tabsHtml;
-    $('build-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { buildCat = b.dataset.cat; $('build-tabs').dataset.html = ''; renderBuildMenu(); }; });
+    $('build-tabs').querySelectorAll('button[data-cat]').forEach((b) => { b.onclick = () => { buildCat = b.dataset.cat; $('build-tabs').dataset.html = ''; renderBuildMenu(); }; });
+    $('build-tabs').querySelectorAll('button[data-view]').forEach((b) => { b.onclick = () => { buildView = b.dataset.view; $('build-tabs').dataset.html = ''; renderBuildMenu(); }; });
   }
-  if (village && buildCat !== 'alle') types = types.filter((k) => (B[k].cat ?? 'versorgung') === buildCat);
-  types.sort((a, b) => (!!lockReason(gl, a)) - (!!lockReason(gl, b)));
+  if (buildCat !== 'alle') types = types.filter((k) => (B[k].cat ?? 'versorgung') === buildCat);
+  const open = types.filter((k) => !q[k].locked);
+  let lockedT = buildView === 'jetzt' ? [] : types.filter((k) => q[k].locked && (buildView === 'alle' || q[k].near));
+  lockedT.sort((a, b) => q[a].rank - q[b].rank);
   if (types.some((k) => app.thumbs[k] == null)) ensureThumbs();
-  const html = types.map((k) => {
+  const card = (k) => {
     const d = B[k];
-    let ok = true;
-    const lock = lockReason(gl, k);
+    const lock = q[k].locked;
+    let ok = !lock;
     const cost = Object.entries(d.cost).map(([r, v]) => {
       const miss = (stock[r] ?? 0) < v;
-      if (miss) ok = false;
-      return `<span class="${miss ? 'miss' : ''}" title="${R[r].name}: ${stock[r] ?? 0} vorhanden">${resIcon(r)} ${v}</span>`;
+      if (miss && !d.line) ok = false;
+      return `<span class="${miss && !lock ? 'miss' : ''}" title="${R[r].name}: ${stock[r] ?? 0} vorhanden">${resIcon(r)} ${v}</span>`;
     }).join('');
-    const count = app.buildings.filter((b) => b.type === k).length;
+    const count = app.buildings.filter((b) => b.type === k && b.nat == null).length; // nur eigene, nicht die der Nachbarvölker
     const maxed = d.max && count >= d.max;
-    if (d.line && !lock) ok = true;
-    if (maxed || lock) ok = false;
+    if (maxed) ok = false;
     const prod = d.prod ? d.prod.slice(0, 1).map((r) => `${Object.entries(r.in).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ') || 'nichts'} → ${Object.entries(r.out).map(([x, v]) => `${v} ${resIcon(x)}`).join(' + ')}`).join('') : '';
-    return `<button class="bcard" data-b="${k}"${ok ? '' : ' disabled'} title="${esc(d.desc)}">
+    return `<button class="bcard${lock ? ' locked' : ''}" data-b="${k}"${ok ? '' : ' disabled'} title="${esc(d.desc)}">
       <img src="${app.thumbs[k] || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}" alt="">
-      <span class="bn">${esc(d.name)}${count ? ` <span class="hint">(${count})</span>` : ''}</span>
+      <span class="bn">${lock ? '🔒 ' : ''}${esc(d.name)}${count ? ` <span class="hint">(${count})</span>` : ''}</span>
       <span class="cost">${cost}</span>
-      <span class="hint">${lock ? `🔒 ${esc(lock)}` : maxed ? `Höchstens ${d.max}×` : prod ? `${prod}` : d.line ? 'pro Feld · über mehrere Felder ziehen' : `Bauzeit ca. ${d.work} h`}</span>
-      ${lock && d.req && !lock.startsWith('Ab ') ? lockHow(k) : ''}
+      <span class="hint">${maxed ? `Höchstens ${d.max}× (erreicht)` : prod ? `${prod}` : d.line ? 'pro Feld · über mehrere Felder ziehen' : `Bauzeit ca. ${d.work} h`}${d.max && !maxed ? ` · höchstens ${d.max}×` : ''}</span>
+      ${reqBox(q[k])}
       <span class="bd">${esc(d.desc)}</span>
     </button>`;
-  }).join('');
+  };
+  let html = open.map(card).join('') || '<p class="hint bsec">In dieser Kategorie ist noch nichts baubar.</p>';
+  if (lockedT.length) html += `<h3 class="bsec">${buildView === 'alle' ? 'Noch gesperrt – ganzer Bauplan' : 'Als Nächstes freischaltbar'}</h3>` + lockedT.map(card).join('');
+  else if (buildView === 'bald' && nLocked) html += '<p class="hint bsec">Gerade nichts kurz vor der Freischaltung. „Ganzer Bauplan“ zeigt alles, was später kommt.</p>';
   const list = $('build-list');
   if (list.dataset.html === html) return;
+  const sc = $('buildmenu').scrollTop;
   list.dataset.html = html;
   list.innerHTML = html;
+  $('buildmenu').scrollTop = sc;
   list.querySelectorAll('.bcard').forEach((b) => {
     b.onclick = () => { if (!b.disabled) startPlacing(b.dataset.b); };
   });
@@ -918,6 +992,12 @@ function ghostError(x, y) {
 // ---------- Überblick ----------
 const ALLSTAGES = ['einzelperson', 'sippe', 'stamm', 'dorf', 'stadt', 'land', 'imperium', 'planetar', 'superintelligenz'];
 const VSTAGES = ALLSTAGES.slice(2);
+const STAGE_NAME = { einzelperson: 'Einzelperson', sippe: 'Sippe', stamm: 'Stamm', dorf: 'Dorf', stadt: 'Stadt', land: 'Land', imperium: 'Imperium', planetar: 'Planetare Zivilisation', superintelligenz: 'Superintelligenz' };
+/** Weg durch alle Stufen, aktuelle markiert */
+function stagePath(cur) {
+  const ci = ALLSTAGES.indexOf(cur);
+  return `<div class="spath">${ALLSTAGES.map((k, i) => `<span class="${i < ci ? 'done' : i === ci ? 'cur' : ''}">${STAGE_NAME[k]}</span>`).join('<i>›</i>')}</div>`;
+}
 const RSTAGES = ALLSTAGES.slice(3);
 let ovTab = 'ziel';
 function openOverview(tab) {
@@ -943,16 +1023,20 @@ async function renderOverview() {
   const body = $('ov-body');
   let html = '';
   if (ovTab === 'ziel') {
-    const nextName = { stamm: 'Dorf', dorf: 'Stadt', stadt: 'Land', land: 'Imperium', imperium: 'Planetare Zivilisation' }[d.stage];
+    const nextName = STAGE_NAME[d.nextKey];
     if (d.next) {
-      html += `<p>Nächste Stufe: <b>${nextName}</b>. Das braucht ihr:</p><ul class="reqs">${d.next.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span>${esc(r.label)}${r.have ? ` <span class="hint">(jetzt ${esc(r.have)})</span>` : ''}</li>`).join('')}</ul>`;
-      html += d.stage === 'stamm'
+      html += `<p>Jetzige Stufe: <b>${STAGE_NAME[d.stage]}</b> · nächste Stufe: <b>${nextName}</b>. Das braucht ${d.stage === 'einzelperson' ? 'du' : 'ihr'}:</p><ul class="reqs">${d.next.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span><span>${esc(r.label)}${r.have ? ` <span class="hint">(jetzt ${esc(r.have)})</span>` : ''}${r.how && !r.ok ? `<br><span class="hint">→ ${esc(r.how)}</span>` : ''}</span></li>`).join('')}</ul>`;
+      html += stagePath(d.stage);
+      html += d.stage === 'einzelperson'
+        ? '<p class="hint">Tipp: Feuerstelle bauen, Holz und Nahrung sammeln, eine Laubhütte bauen. Je besser dein Lager versorgt ist, desto höher die Attraktivität. Ab dem Wert oben kommen Wanderer vorbei und bleiben, wenn genug zu essen da ist.</p>'
+        : d.stage === 'sippe' ? '<p class="hint">Tipp: Teilt die Arbeit auf (Rechtsklick auf eine Person). Vorräte anlegen (Vorratsgrube, Trockengestell), genug Schlafplätze bauen und nachts das Feuer brennen lassen. Bleiben alle eine Weile gut versorgt, wird aus der Sippe ein Stamm.</p>'
+        : d.stage === 'stamm'
         ? '<p class="hint">Tipp: Viel Nahrung sammeln führt zur Entdeckung des Ackerbaus. Dann Felder im Frühling anlegen und Leuten „Feldarbeit“ geben. Ernte ist nach gut einem Monat. Einen Versammlungsplatz bauen.</p>'
         : d.stage === 'dorf' ? '<p class="hint">Tipp: Eine Schreibstube bauen und Leute auf „Schreiben & Forschen“ setzen. Mit Wissen Schrift und Münzgeld erforschen, dann Marktplatz und Schule bauen.</p>'
         : d.stage === 'land' ? '<p class="hint">Tipp: Bronzeguss → Eisenverhüttung erforschen, dann Erzmine und Kohlemine (nahe Hügeln/Bergen) und Hochofen bauen. Danach Dampfmaschine (Fabrik) und Bankwesen (Zentralbank). Weitere Provinzen über Außenposten oder Vasallen (Überblick → Land).</p>'
         : d.stage === 'imperium' ? '<p class="hint">Tipp: Elektrizität → Transistor → Computer → Internet. Strom kommt aus dem Kohlekraftwerk (später Solarpark). Rechenzentren brauchen Chips aus der Chipfabrik, und dort arbeiten nur gut Gebildete: Druckerei und Universität bauen. Mehr Provinzen: Überblick → Land, Kolonien über den Hafen mit Navigation.</p>'
         : '<p class="hint">Tipp: Verwaltung erforschen und ein Rathaus bauen. Einen Verbündeten gewinnt ihr über Diplomatie (Gesandtenhaus, Handelsabkommen, dann Bündnis) oder einen Vasallen durch einen Sieg mit euren Kriegern (Kaserne). Überblick → Nachbarn.</p>';
-    } else html += `<p>${d.stage === 'planetar' ? 'Ihr seid eine planetare Zivilisation. Das letzte Ziel ist die Superintelligenz: KI-Labor, Rechenzentren, Orbitalserver, und vor allem genug Sicherheitsforschung. Alles dazu unter <b>Zukunft</b>.' : d.stage === 'superintelligenz' ? 'Ihr habt das Spiel gewonnen: Eure Superintelligenz teilt eure Werte. Ihr könnt weiterspielen und eure Welt ausbauen.' : 'Ab dem Stamm siehst du hier, was für die nächste Stufe fehlt.'}</p>`;
+    } else html += `<p>${d.stage === 'planetar' ? 'Ihr seid eine planetare Zivilisation. Das letzte Ziel ist die Superintelligenz: KI-Labor, Rechenzentren, Orbitalserver, und vor allem genug Sicherheitsforschung. Alles dazu unter <b>Zukunft</b>.' : d.stage === 'superintelligenz' ? 'Ihr habt das Spiel gewonnen: Eure Superintelligenz teilt eure Werte. Ihr könnt weiterspielen und eure Welt ausbauen.' : 'Hier siehst du, was für die nächste Stufe fehlt.'}</p>`;
     html += `<div class="kpis"><div class="kpi"><b>${app.info.members}</b><span>Menschen</span></div><div class="kpi"><b>${app.info.sat?.total ?? '–'}</b><span>Zufriedenheit</span></div><div class="kpi"><b>${app.info.foodDays}</b><span>Tage Nahrung</span></div><div class="kpi"><b>${d.harvests}</b><span>Ernten</span></div><div class="kpi"><b>${d.stats?.joined ?? 0}</b><span>zugezogen</span></div><div class="kpi"><b>${d.stats?.died ?? 0}</b><span>gestorben</span></div></div>`;
   } else if (ovTab === 'wissen') {
     html += '<h3>Entdeckungen <span class="hint">(durch Tun: wer oft etwas macht, entdeckt Neues)</span></h3><div class="ov-grid">';
