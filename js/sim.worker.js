@@ -105,7 +105,7 @@ function handle(msg) {
       const g = state?.game;
       post({ type: 'reply', reqId: msg.reqId, data: g ? {
         disc: V.discoveryProgress(state), research: V.researchList(state), wissen: Math.floor(g.wissen ?? 0), cur: g.research?.cur ?? null,
-        econ: V.economyInfo(state), next: V.nextStage(state) ? V.reqStatus(state, V.nextStage(state)) : null, nextKey: V.nextStage(state),
+        econ: V.economyInfo(state), ...(() => { const gl = G.stageGoal(state); return { next: gl?.reqs ?? null, nextKey: gl?.key ?? null }; })(),
         nations: N.nationsInfo(state), land: N.landInfo(state),
         imp: I.info(state), fut: I.endInfo(state),
         stage: state.stage, stats: g.stats, harvests: g.harvests ?? 0,

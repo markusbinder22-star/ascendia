@@ -726,6 +726,38 @@ function checkStageInner(s) {
   V.stageCheck(s);
 }
 
+/** Ziel für die nächste Stufe – ab Einzelperson, für Anzeige (Fortschritt links und Überblick → Ziel) */
+export function stageGoal(s) {
+  const g = s.game;
+  const n = members(s).length;
+  if (s.stage === 'einzelperson') {
+    const min = D.balance.wandererMinAttract + DF(s).attract;
+    const needFood = Math.ceil(2 * 3 * (24 * D.balance.hungerPerHour) / D.balance.foodPerMeal);
+    const winter = seasonIdx(s.time) === 3;
+    const out = [
+      { label: `Attraktivität ${min}, dann kommen Wanderer`, have: `${g.attract.total}`, ok: g.attract.total >= min, how: 'Feuer, Unterkunft, Vorräte und Wasser heben sie (oben auf „Attraktivität“ klicken)' },
+      { label: `Nahrung für 3 Tage zu zweit (${needFood})`, have: `${Math.floor(g.stock.nahrung ?? 0)}`, ok: (g.stock.nahrung ?? 0) >= needFood, how: 'Sammeln, Jagen, Fischen. Sonst zieht der Wanderer weiter' },
+      { label: 'Wasser in der Nähe oder Vorrat', ok: freshNearCamp(s) || (g.stock.wasser ?? 0) >= 4 },
+      { label: winter ? 'Im Winter: Schlafplatz für 2' : 'Schlafplatz für 2 (erst im Winter Pflicht)', have: `${beds(s)}`, ok: !winter || beds(s) >= 2, how: 'Laubhütte bauen' },
+      { label: 'Ein Wanderer bleibt bei dir', have: `${n} von 2 Menschen`, ok: n >= 2 },
+    ];
+    return { key: 'sippe', reqs: out };
+  }
+  if (s.stage === 'sippe') {
+    const ms = members(s);
+    const fed = ms.filter((p) => avgNeeds(p) >= 40).length;
+    const fd = foodDays(s);
+    return { key: 'stamm', reqs: [
+      { label: `${D.balance.stammPeople} Menschen`, have: `${n}`, ok: n >= D.balance.stammPeople, how: 'Attraktivität hoch halten, dann kommen weitere Wanderer' },
+      { label: 'Nahrung für 2 Tage auf Vorrat', have: `${Math.floor(fd * 10) / 10} Tage`, ok: fd >= 2 },
+      { label: 'Alle gut versorgt (Hunger, Durst, Wärme, Kraft)', have: `${fed} von ${ms.length}`, ok: fed === ms.length },
+      { label: `${D.balance.stammDays} Tage am Stück so halten`, have: `${g.stammDays} Tage`, ok: g.stammDays >= D.balance.stammDays },
+    ] };
+  }
+  const nx = V.nextStage(s);
+  return nx ? { key: nx, reqs: V.reqStatus(s, nx) } : null;
+}
+
 // ---------- Personen ----------
 function avgNeeds(p) { const n = p.needs; return (n.hunger + n.thirst + n.warmth + n.energy) / 4; }
 
@@ -1766,6 +1798,7 @@ export function info(s) {
   const g = s.game;
   const ms = members(s);
   const me = g.people.find((p) => p.player);
+  const goal = stageGoal(s);
   return {
     exp: g.expedition ? { dir: g.expedition.dir, h: Math.max(0, Math.round(g.expedition.until - absHours(s.time))) } : null,
     stock: Object.fromEntries(Object.entries(g.stock).map(([k, v]) => [k, Math.floor(v + 1e-6)])),
@@ -1787,7 +1820,8 @@ export function info(s) {
     fest: (g.fest?.until ?? 0) > absHours(s.time),
     festReady: absHours(s.time) - (g.fest?.last ?? -9999) >= (D.village?.festCooldownDays ?? 12) * 24,
     econ: g.econ ? { tax: g.econ.tax, treasury: Math.round(g.econ.treasury), index: g.econ.index, gini: g.econ.gini } : null,
-    next: V.nextStage(s) ? V.reqStatus(s, V.nextStage(s)) : null,
+    next: goal?.reqs ?? null,
+    nextKey: goal?.key ?? null,
     war: (g.nations ?? []).filter((n) => n.rel === 'war').map((n) => n.name),
     soldiers: N.soldiers(s).length,
     nat: N.natBrief(s),
