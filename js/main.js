@@ -349,6 +349,7 @@ function bindUi() {
     if (e.key === 'F5') { e.preventDefault(); if (app.world) quickSave(); return; }
     if (e.key === 'F9') { e.preventDefault(); openSaves(); return; }
     if (!inGame) return;
+    if (e.key === 'Delete') { deleteSelected(); return; }
     if (e.key === ' ') { e.preventDefault(); setSpeed(app.speed > 0 ? 0 : app.lastSpeed); }
     if (e.key === 'b' || e.key === 'B') toggleBuildMenu();
     if ((e.key === 'u' || e.key === 'U') && !$('btn-overview').hidden) { if ($('overview').hidden) openOverview(); else $('overview').hidden = true; }
@@ -440,6 +441,7 @@ function showTile(t) {
     const nn = app.info?.nat?.[bld.nat];
     const def = app.data.buildings[bld.type];
     bhtml = `<h3><span class="swatch" style="background:${bld.nc}"></span>${nn ? esc(nn.name) : 'Fremdes Dorf'}</h3><p class="sub2">${esc(def?.name ?? '')} eines fremden Volkes.${nn ? ` Beziehung: ${esc(nn.relName)} (${nn.att}).` : ' Ihr hattet noch keinen Kontakt.'}</p>
+      ${nn && nn.rel === 'war' ? `<div class="actions"><button data-atk="${bld.nat}" class="danger"${nn.atkWhy ? ' disabled' : ''}>⚔ Angreifen <span class="hint">(eure ${nn.power} gegen ca. ${nn.def})</span></button></div>${nn.atkWhy ? `<p class="warnline" style="margin:4px 0">${nn.camp ? '⚔ Feldzug läuft.' : '⚠ ' + esc(nn.atkWhy)}</p>` : ''}` : ''}
       ${nn ? '<div class="actions"><button data-ovn="1">🤝 Nachbarn öffnen</button></div>' : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
   } else if (bld) {
     const def = app.data.buildings[bld.type];
@@ -494,7 +496,7 @@ function showTile(t) {
     }
     bhtml = `<h3>${esc(def.name)}${state}</h3><p class="sub2">${esc(def.desc)}</p>${extra}<dl>${prog}</dl>
       ${fest ? `<div class="actions">${fest}</div>` : ''}${up}
-      ${bld.type !== 'lagerplatz' && bld.type !== 'aussenposten' ? `<div class="actions"><button data-cancel="${bld.id}" class="danger">${bld.done ? 'Abreißen (halbes Material zurück)' : 'Baustelle aufgeben'}</button></div>` : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
+      ${bld.type !== 'lagerplatz' && bld.type !== 'aussenposten' ? `<div class="actions"><button data-cancel="${bld.id}" class="danger">${bld.done ? 'Abreißen (halbes Material zurück)' : 'Baustelle aufgeben'} <span class="hint">[Entf]</span></button></div>` : ''}<hr style="border:none;border-top:1px solid var(--line);margin:8px 0">`;
   }
   el.innerHTML = `${bhtml}
     <h3><span class="swatch" style="background:${b.color}"></span>${b.name}${river}</h3>
@@ -505,6 +507,7 @@ function showTile(t) {
     </dl>
     <div class="actions" id="tile-actions"></div>`;
   el.querySelector('[data-ovn]')?.addEventListener('click', () => openOverview('nachbarn'));
+  el.querySelector('[data-atk]')?.addEventListener('click', (e) => { sendCmd({ type: 'nation', nat: +e.currentTarget.dataset.atk, act: 'attack' }); setTimeout(() => showTile(t), 400); });
   const again = () => setTimeout(() => showTile(t), 350);
   el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { sendCmd({ type: 'setMode', id: bld.id, mode: b.dataset.mode }); again(); }));
   el.querySelectorAll('[data-staff]').forEach((b) => b.addEventListener('click', () => { sendCmd({ type: 'staff', id: bld.id, mode: b.dataset.staff }); again(); }));
@@ -540,6 +543,17 @@ function order(pid, job, t, aid) {
   sendCmd({ type: 'order', pid, job, x: t.x, y: t.y, aid });
   const p = app.info?.people.find((q) => q.id === pid);
   toast(`${p?.player ? 'Du' : p?.name ?? 'Person'}: ${app.data.jobs[job].name}`);
+}
+
+/** Entf-Taste: ausgewähltes eigenes Gebäude (auch Dornenhecke, Mauerstück, Baustelle) abreißen */
+function deleteSelected() {
+  const t = app.selTile;
+  if (!t || !app.world) return;
+  const bld = app.buildings.find((x) => x.x === t.x && x.y === t.y && x.nat == null);
+  if (!bld) { toast('Hier steht nichts Eigenes zum Entfernen.', true); return; }
+  if (bld.type === 'lagerplatz' || bld.type === 'aussenposten') { toast(`${app.data.buildings[bld.type]?.name ?? 'Das'} kann nicht entfernt werden.`, true); return; }
+  sendCmd({ type: 'cancelBuild', id: bld.id });
+  setTimeout(() => showTile(t), 400);
 }
 
 function selPerson() {
@@ -1397,7 +1411,7 @@ function nationCard(n, N, d) {
   const btn = (act, label, ok, title) => `<button data-nat="${n.i}" data-act="${act}"${ok ? '' : ' disabled'}${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
   const acts = [];
   if (n.rel === 'war') {
-    acts.push(btn('attack', `⚔ Angreifen <span class="hint">(eure ${N.army.power} gegen ca. ${n.def})</span>`, N.army.home > 0 && !N.army.campaign, 'Schickt alle Krieger, die zuhause sind'));
+    acts.push(btn('attack', `⚔ Angreifen <span class="hint">(eure ${N.army.power} gegen ca. ${n.def})</span>`, !n.atkWhy, n.atkWhy ?? 'Schickt alle Krieger, die zuhause sind'));
     acts.push(btn('peace', '🕊 Frieden anbieten', true));
   } else if (n.rel !== 'annexed') {
     acts.push(btn('gift', '🎁 Geschenk', n.giftReady, `10 ${n.likes.join(' oder ')}: Beziehung steigt`));
@@ -1413,7 +1427,7 @@ function nationCard(n, N, d) {
     <div class="hint">${esc(n.pers)} · im ${esc(n.dir)}, ${n.dist} Felder${n.reach ? '' : ' (übers Meer)'} · ${n.pop} Menschen · ${n.army} Krieger · Beziehung ${n.att}</div>
     <div class="bar att"><i style="width:${Math.round((n.att + 100) / 2)}%;background:${n.att >= 15 ? 'var(--good)' : n.att >= -20 ? 'var(--accent)' : 'var(--bad)'}"></i></div>
     <div class="hint">Mögen: ${resList(n.likes)} · Haben: ${resList(n.has)}</div>
-    <div class="actions">${acts.join('')}</div>${offers}</div>`;
+    <div class="actions">${acts.join('')}</div>${n.atkWhy ? `<p class="warnline" style="margin:4px 0">⚠ ${esc(n.atkWhy)}</p>` : ''}${offers}</div>`;
 }
 
 // ---------- Land (Phase 5) ----------
