@@ -642,8 +642,10 @@ Object.assign(RES_SVG, {
   lehm: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 12 4 7l5-2 5 3 0 4Z" fill="#a8703e"/><path d="M4 7l5-2 2 2-6 2Z" fill="#c88a54"/></svg>',
   bretter: '<svg class="ico" viewBox="0 0 16 16"><rect x="1" y="9" width="14" height="3" fill="#c8a060"/><rect x="2" y="6" width="13" height="3" fill="#e0bc80"/><rect x="1" y="3" width="13" height="3" fill="#d0aa6a"/></svg>',
   werkzeug: '<svg class="ico" viewBox="0 0 16 16"><path d="M3 14 11 6" stroke="#8a5a2e" stroke-width="1.8"/><path d="M9 2l5 1-2 4-4-1Z" fill="#8c8c94"/></svg>',
+  taler: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8.6" r="6.2" fill="#9c7418"/><circle cx="8" cy="7.6" r="6.2" fill="#e8b93a"/><circle cx="8" cy="7.6" r="4.4" fill="none" stroke="#b88a1e" stroke-width="1"/><path d="M6.4 5.4h3.2M8 5.4v4.6" stroke="#8a6410" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="6" cy="4.6" rx="1.6" ry=".8" fill="#fbe08a" opacity=".8"/></svg>',
   leder: '<svg class="ico" viewBox="0 0 16 16"><path d="M3 3h10l1 4-2 7H4L2 7Z" fill="#8a5a34"/><path d="M5 5h6" stroke="#b07a4a"/></svg>',
 });
+const COIN = RES_SVG.taler;
 function resIcon(k) { return RES_SVG[k] ?? app.data.resources[k]?.icon ?? ''; }
 
 function applyInfo(info) {
@@ -664,7 +666,7 @@ function applyInfo(info) {
     $('ui-sat-bar').style.background = t >= 60 ? 'var(--good)' : t >= 40 ? 'var(--accent)' : 'var(--bad)';
     if (!$('sat-pop').hidden) renderSat();
   }
-  if (info.econ) { $('ui-money').textContent = `🪙 ${info.econ.treasury}`; $('ui-money').title = `Steuer ${info.econ.tax} %`; }
+  if (info.econ) { $('ui-money').innerHTML = `${COIN} ${info.econ.treasury}`; $('ui-money').title = `Steuer ${info.econ.tax} %`; }
   if (!$('overview').hidden && Date.now() - (app.ovAt ?? 0) > 1000) renderOverview();
   if (!$('buildmenu').hidden) renderBuildMenu();
   const wIcon = { klar: info.night ? '🌙' : '☀️', wolken: '☁️', regen: '🌧️', sturm: '⛈️', schnee: '🌨️' }[info.weather] ?? '';
@@ -1072,7 +1074,7 @@ async function renderOverview() {
     const e = d.econ;
     if (!e) html += '<p>Noch keine Geldwirtschaft. Erforsche <b>Münzgeld</b> und baue einen <b>Marktplatz</b>. Bis dahin wird geteilt: alles kommt ins gemeinsame Lager.</p>';
     else {
-      html += `<div class="kpis"><div class="kpi"><b>🪙 ${e.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${e.pool}</b><span>Händlerkasse (Markt)</span></div><div class="kpi"><b>${e.money}</b><span>Ersparnisse der Leute</span></div><div class="kpi"><b>${e.index}</b><span>Preisindex (100 = normal)</span></div><div class="kpi"><b>${e.gini}</b><span>Ungleichheit (Gini 0–1)</span></div></div>`;
+      html += `<div class="kpis"><div class="kpi"><b>${COIN} ${e.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${e.pool}</b><span>Händlerkasse (Markt)</span></div><div class="kpi"><b>${e.money}</b><span>Ersparnisse der Leute</span></div><div class="kpi"><b>${e.index}</b><span>Preisindex (100 = normal)</span></div><div class="kpi"><b>${e.gini}</b><span>Ungleichheit (Gini 0–1)</span></div></div>`;
       html += `<div class="taxrow"><span>Steuer</span><input type="range" id="in-tax" min="0" max="50" step="1" value="${e.tax}"><b id="tax-v">${e.tax} %</b></div>
         <p class="hint">Steuer wird auf jedes Einkommen fällig und füllt die Staatskasse. Daraus bekommen Bauleute, Heiler, Lehrer, Schreiber und Wachen ihren Lohn. Leere Kasse: diese arbeiten langsamer und sind unzufrieden. Hohe Steuer ärgert Handwerker und Elite.</p>`;
       if (e.hist?.length > 1) html += sparkline(e.hist);
@@ -1386,7 +1388,7 @@ window.ascendia = app;
 // ---------- Nachbarn (Phase 4) ----------
 const REL_CLS = { peace: 'neutral', pact: 'good', ally: 'good', war: 'bad', vassal: 'good', annexed: 'good' };
 function resList(list) { return list.map((k) => `${resIcon(k)} ${esc(app.data.resources[k]?.name ?? k)}`).join(', '); }
-function amt(k, n) { return k === 'taler' ? `${n} 🪙` : `${n} ${resIcon(k)}`; }
+function amt(k, n) { return `${n} ${resIcon(k)}`; }
 function nachbarnHtml(d) {
   const N = d.nations;
   let html = '';
@@ -1443,7 +1445,7 @@ function landHtml(d) {
     const keys = Object.keys(BUD);
     const rows = keys.map((k) => ({ k, t: L.bud.today[k] ?? 0, a: L.bud.avg[k] ?? 0 })).filter((r) => r.t || r.a);
     const sumA = rows.reduce((a, r) => a + r.a, 0);
-    html += `<h3>Staatshaushalt <span class="hint">(Staatskasse ${d.econ.treasury} 🪙)</span></h3><table class="goods"><tr><th>Posten</th><th>heute bisher</th><th>Ø pro Tag (${L.bud.days} Tage)</th></tr>${rows.map((r) => `<tr><td>${BUD[r.k]}</td><td class="${r.t < 0 ? 'up' : 'down'}">${r.t.toFixed(1)}</td><td class="${r.a < 0 ? 'up' : 'down'}">${r.a.toFixed(1)}</td></tr>`).join('')}<tr><td><b>Saldo</b></td><td></td><td class="${sumA < 0 ? 'up' : 'down'}"><b>${sumA.toFixed(1)}</b></td></tr></table>`;
+    html += `<h3>Staatshaushalt <span class="hint">(Staatskasse ${d.econ.treasury} ${COIN})</span></h3><table class="goods"><tr><th>Posten</th><th>heute bisher</th><th>Ø pro Tag (${L.bud.days} Tage)</th></tr>${rows.map((r) => `<tr><td>${BUD[r.k]}</td><td class="${r.t < 0 ? 'up' : 'down'}">${r.t.toFixed(1)}</td><td class="${r.a < 0 ? 'up' : 'down'}">${r.a.toFixed(1)}</td></tr>`).join('')}<tr><td><b>Saldo</b></td><td></td><td class="${sumA < 0 ? 'up' : 'down'}"><b>${sumA.toFixed(1)}</b></td></tr></table>`;
     if (!rows.length) html += '<p class="hint">Der Haushalt wird ab jetzt täglich aufgezeichnet.</p>';
     // Steuern je Schicht
     if (L.land) {
@@ -1491,7 +1493,7 @@ function impHtml(m, d) {
   if (!m.cb) html += `<p>${m.bank ? 'Die Zentralbank arbeitet, sobald es eine Geldwirtschaft (Marktplatz) gibt.' : 'Noch keine Zentralbank. Erforscht <b>Bankwesen</b> und baut sie. Dann steuert ihr Geldmenge und Leitzins.'}</p>`;
   else {
     const c = m.cb;
-    html += `<div class="kpis"><div class="kpi"><b class="${c.infl > 10 ? 'neg' : ''}">${c.infl.toFixed(1)} %</b><span>Inflation pro Jahr</span></div><div class="kpi"><b>${c.rate} %</b><span>Leitzins</span></div><div class="kpi"><b>×${c.level.toFixed(2)}</b><span>Preisniveau</span></div><div class="kpi"><b>🪙 ${m.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${c.press}</b><span>gedruckt (wirkt noch)</span></div></div>`;
+    html += `<div class="kpis"><div class="kpi"><b class="${c.infl > 10 ? 'neg' : ''}">${c.infl.toFixed(1)} %</b><span>Inflation pro Jahr</span></div><div class="kpi"><b>${c.rate} %</b><span>Leitzins</span></div><div class="kpi"><b>×${c.level.toFixed(2)}</b><span>Preisniveau</span></div><div class="kpi"><b>${COIN} ${m.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${c.press}</b><span>gedruckt (wirkt noch)</span></div></div>`;
     if (c.hyper) html += '<p class="warn">⚠ Hyperinflation! Das Geld ist fast nichts mehr wert. Leitzins hoch, nichts mehr drucken, oder eine Währungsreform.</p>';
     html += `<div class="taxrow"><span>Leitzins</span><input type="range" id="in-rate" min="0" max="15" step="0.5" value="${c.rate}"><b id="rate-v">${c.rate} %</b></div>
       <div class="actions"><button data-cb="print" data-amt="50">🖨 50 Taler drucken</button><button data-cb="print" data-amt="200">🖨 200 Taler drucken</button><button data-cb="reform"${c.infl < 15 ? ' disabled title="erst ab 15 % Inflation"' : ''}>Währungsreform</button></div>
@@ -1542,7 +1544,7 @@ function futHtml(f) {
     html += `<div class="arow"><span>${esc(f.rivalName ?? 'Rivale')}</span>${bar2(f.rival, 'low')}<span class="v">${Math.floor(f.rival)} %</span></div>
       <p class="hint">Erreicht der Rivale 100 %, startet er seine KI zuerst.${f.contained ? ' Einmal habt ihr sie schon eingedämmt, das geht nicht noch einmal.' : ' Mit Sicherheit ab 60 % und Fortschritt ab 40 % könnt ihr sie einmal eindämmen.'}</p>`;
     if (f.treaties.length) html += `<p>KI-Abkommen mit: ${f.treaties.map(esc).join(', ')}</p>`;
-    if (f.treatyCands.length) html += `<div class="actions">${f.treatyCands.map((n) => `<button data-treaty="${n.i}">🤝 KI-Abkommen mit ${esc(n.name)} (60 🪙)</button>`).join('')}</div><p class="hint">Jedes Abkommen bremst den Rivalen um 40 %. Möglich mit Völkern, mit denen ihr ein Handelsabkommen oder Bündnis habt.</p>`;
+    if (f.treatyCands.length) html += `<div class="actions">${f.treatyCands.map((n) => `<button data-treaty="${n.i}">🤝 KI-Abkommen mit ${esc(n.name)} (60 ${COIN})</button>`).join('')}</div><p class="hint">Jedes Abkommen bremst den Rivalen um 40 %. Möglich mit Völkern, mit denen ihr ein Handelsabkommen oder Bündnis habt.</p>`;
   }
   html += `<h3>✨ Start der Superintelligenz</h3><ul class="reqs">${f.req.map((r) => `<li><span class="${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '○'}</span>${esc(r.label)} <span class="hint">(jetzt ${esc(r.have)})</span></li>`).join('')}
     <li><span class="${f.align >= f.safe ? 'ok' : 'no'}">${f.align >= f.safe ? '✓' : '!'}</span>Sicherheit ${f.safe} % empfohlen <span class="hint">(jetzt ${Math.floor(f.align)} %)</span></li></ul>
