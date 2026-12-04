@@ -1076,9 +1076,10 @@ async function renderOverview() {
     else {
       html += `<div class="kpis"><div class="kpi"><b>${COIN} ${e.treasury}</b><span>Staatskasse</span></div><div class="kpi"><b>${e.pool}</b><span>Händlerkasse (Markt)</span></div><div class="kpi"><b>${e.money}</b><span>Ersparnisse der Leute</span></div><div class="kpi"><b>${e.index}</b><span>Preisindex (100 = normal)</span></div><div class="kpi"><b>${e.gini}</b><span>Ungleichheit (Gini 0–1)</span></div></div>`;
       html += `<div class="taxrow"><span>Steuer</span><input type="range" id="in-tax" min="0" max="50" step="1" value="${e.tax}"><b id="tax-v">${e.tax} %</b></div>
-        <p class="hint">Steuer wird auf jedes Einkommen fällig und füllt die Staatskasse. Daraus bekommen Bauleute, Heiler, Lehrer, Schreiber und Wachen ihren Lohn. Leere Kasse: diese arbeiten langsamer und sind unzufrieden. Hohe Steuer ärgert Handwerker und Elite.</p>`;
+        <p class="hint">Steuer wird auf jedes Einkommen fällig, auch auf Löhne, und füllt die Staatskasse. Daraus bekommen Bauleute, Heiler, Lehrer, Schreiber und Wachen ihren Lohn. Leere Kasse: diese arbeiten langsamer und sind unzufrieden. Hohe Steuer ärgert Handwerker und Elite.</p>`;
       if (e.hist?.length > 1) html += sparkline(e.hist);
-      html += `<table class="goods"><tr><th>Gut</th><th>Vorrat</th><th>Verbrauch/Tag</th><th>Preis</th><th>Grundpreis</th></tr>${e.goods.filter((x) => x.stock > 0 || x.use > 0).map((x) => {
+      html += budgetHtml(d);
+      html += `<h3>Güter und Preise</h3><table class="goods"><tr><th>Gut</th><th>Vorrat</th><th>Verbrauch/Tag</th><th>Preis</th><th>Grundpreis</th></tr>${e.goods.filter((x) => x.stock > 0 || x.use > 0).map((x) => {
         const r = x.price / x.base;
         return `<tr><td>${resIcon(x.k)} ${esc(x.name)}</td><td>${x.stock}</td><td>${x.use}</td><td class="${r > 1.15 ? 'up' : r < 0.87 ? 'down' : ''}">${x.price.toFixed(2)}</td><td>${x.base}</td></tr>`;
       }).join('')}</table><p class="hint">Preise steigen, wenn ein Gut knapp ist (wenig Vorrat, viel Verbrauch). Teure Güter locken mehr Leute in diese Arbeit.</p>`;
@@ -1433,7 +1434,19 @@ function nationCard(n, N, d) {
 }
 
 // ---------- Land (Phase 5) ----------
-const BUD = { steuern: 'Steuern', provinzen: 'Provinzen', tribut: 'Tribut der Vasallen', handel: 'Handel und Zölle', lohn: 'Löhne (Bau, Schule, Heiler …)', sold: 'Sold der Krieger', gesetze: 'Kosten der Gesetze', zinsen: 'Zinsen auf Schulden', 'geld gedruckt': 'Gedrucktes Geld', weltmarkt: 'Weltmarkt' };
+const BUD = { steuern: 'Steuern', provinzen: 'Provinzen', tribut: 'Tribut der Vasallen', handel: 'Handel und Zölle', lohn: 'Löhne (ältere Tage, nicht aufgeteilt)', lohn_bau: 'Löhne Bauleute', lohn_lehre: 'Löhne Lehrer', lohn_forschung: 'Löhne Schreiber und Forscher', lohn_heil: 'Löhne Heiler', lohn_wache: 'Löhne Wachen', sold: 'Sold der Krieger', gesetze: 'Kosten der Gesetze', zinsen: 'Zinsen auf Schulden', 'geld gedruckt': 'Gedrucktes Geld', weltmarkt: 'Weltmarkt' };
+/** Staatshaushalt: Einnahmen und Ausgaben je Posten (Überblick → Wirtschaft und → Land) */
+function budgetHtml(d) {
+  const L = d.land;
+  if (!d.econ || !L) return '';
+  let html = '';
+  const keys = [...new Set([...Object.keys(BUD), ...Object.keys(L.bud.today), ...Object.keys(L.bud.avg)])];
+  const rows = keys.map((k) => ({ k, t: L.bud.today[k] ?? 0, a: L.bud.avg[k] ?? 0 })).filter((r) => r.t || r.a);
+  const sumA = rows.reduce((a, r) => a + r.a, 0);
+  html += `<h3>Staatshaushalt <span class="hint">(Staatskasse ${d.econ.treasury} ${COIN})</span></h3><table class="goods"><tr><th>Posten</th><th>heute bisher</th><th>Ø pro Tag (${L.bud.days} Tage)</th></tr>${rows.map((r) => `<tr><td>${BUD[r.k] ?? esc(r.k)}</td><td class="${r.t < 0 ? 'up' : 'down'}">${r.t.toFixed(1)}</td><td class="${r.a < 0 ? 'up' : 'down'}">${r.a.toFixed(1)}</td></tr>`).join('')}<tr><td><b>Saldo</b></td><td></td><td class="${sumA < 0 ? 'up' : 'down'}"><b>${sumA.toFixed(1)}</b></td></tr></table>`;
+  if (!rows.length) html += '<p class="hint">Der Haushalt wird ab jetzt täglich aufgezeichnet.</p>';
+  return html;
+}
 function landHtml(d) {
   const L = d.land;
   if (!L) return '<p>Provinzen gibt es in dieser Version noch nicht.</p>';
@@ -1442,11 +1455,7 @@ function landHtml(d) {
   html += `<div class="actions"><button data-prov="1">${app.provOn ? '🗺 Provinzkarte ausblenden' : '🗺 Provinzkarte zeigen'} <span class="hint">(P)</span></button></div>`;
   // Haushalt
   if (d.econ) {
-    const keys = Object.keys(BUD);
-    const rows = keys.map((k) => ({ k, t: L.bud.today[k] ?? 0, a: L.bud.avg[k] ?? 0 })).filter((r) => r.t || r.a);
-    const sumA = rows.reduce((a, r) => a + r.a, 0);
-    html += `<h3>Staatshaushalt <span class="hint">(Staatskasse ${d.econ.treasury} ${COIN})</span></h3><table class="goods"><tr><th>Posten</th><th>heute bisher</th><th>Ø pro Tag (${L.bud.days} Tage)</th></tr>${rows.map((r) => `<tr><td>${BUD[r.k]}</td><td class="${r.t < 0 ? 'up' : 'down'}">${r.t.toFixed(1)}</td><td class="${r.a < 0 ? 'up' : 'down'}">${r.a.toFixed(1)}</td></tr>`).join('')}<tr><td><b>Saldo</b></td><td></td><td class="${sumA < 0 ? 'up' : 'down'}"><b>${sumA.toFixed(1)}</b></td></tr></table>`;
-    if (!rows.length) html += '<p class="hint">Der Haushalt wird ab jetzt täglich aufgezeichnet.</p>';
+    html += budgetHtml(d);
     // Steuern je Schicht
     if (L.land) {
       const cls = d.econ.classes;
