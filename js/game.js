@@ -654,6 +654,7 @@ function evaluateWanderer(s, p) {
     p.status = 'member';
     p.task = null; p.path = null;
     g.stats.joined++;
+    V.newcomerCoins(s, p);
     pushEvent('joined', `${p.name} bleibt und gehört jetzt zu euch.`, { pid: p.id });
     checkStage(s);
   } else {

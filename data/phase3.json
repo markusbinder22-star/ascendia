@@ -86,6 +86,7 @@
     "startTreasury": 60,
     "taxDefault": 20,
     "publicWagePerHour": 0.2,
+    "spendShare": 0.08,
     "publicJobs": ["bauen", "heilen", "lehren", "forschen", "wache"]
   },
   "classes": {

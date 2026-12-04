@@ -385,6 +385,7 @@ function birthsAndGrowth(s) {
   for (const p of G.members(s)) {
     if (p.child && now - (p.born ?? now) >= v.childYears * 120 * 24) {
       p.child = false; p.age = 14; p.job = 'auto';
+      newcomerCoins(s, p);
       G.pushEvent('joined', `${p.name} ist herangewachsen und packt jetzt mit an.`, { pid: p.id });
     }
   }
@@ -855,7 +856,7 @@ export function actV(s, p, dt) {
         q.health = Math.min(100, q.health + 15);
         count(s, 'krank', 1);
         G.pushEvent('toast', `${p.player ? 'Du hast' : p.name + ' hat'} ${q.player ? 'dich' : q.name} mit einem Heiltrank versorgt.`);
-        if (g.econ && g.econ.treasury >= 1) { g.econ.treasury -= 1; p.coins = (p.coins ?? 0) + 1; }
+        if (g.econ && g.econ.treasury >= 1) { g.econ.treasury -= 1; p.coins = (p.coins ?? 0) + 1; N.budAdd(s, 'lohn_heil', -1); }
       }
       p.task = null;
       return true;
@@ -906,7 +907,23 @@ export function payWages(s, p, dt) {
   if (!pub || p.anim === 'idle') return;
   const sold = t_isSoldier(p);
   const w = (sold ? N.soldierWage(s) : D.economy.publicWagePerHour) * dt;
-  if (w > 0 && e.treasury >= w) { e.treasury -= w; e.wagesToday += w; p.coins = (p.coins ?? 0) + w; N.budAdd(s, sold ? 'sold' : 'lohn', -w); }
+  if (w > 0 && e.treasury >= w) {
+    // Auch Löhne sind Einkommen: die Steuer darauf fließt gleich zurück in die Kasse
+    const tax = w * N.taxRate(s, p) / 100;
+    e.treasury -= w - tax * N.taxBonus(s); e.wagesToday += w; e.taxToday += tax * N.taxBonus(s);
+    p.coins = (p.coins ?? 0) + w - tax; p.earned = (p.earned ?? 0) + w - tax;
+    N.budAdd(s, sold ? 'sold' : wageKey(p), -w);
+    N.budAdd(s, 'steuern', tax * N.taxBonus(s));
+  }
+}
+/** Haushaltsposten für den Lohn: nach Beruf getrennt */
+function wageKey(p) {
+  const t = p.task;
+  if (t.k === 'build') return 'lohn_bau';
+  if (t.k === 'heal') return 'lohn_heil';
+  if (t.k === 'patrol') return 'lohn_wache';
+  if (t.k === 'study') return t.job === 'lehren' ? 'lohn_lehre' : 'lohn_forschung';
+  return 'lohn';
 }
 
 // ---------- Fest ----------
@@ -953,7 +970,7 @@ function economyDaily(s) {
   // Wer Geld hat, gibt einen Teil aus (Dienste, kleine Annehmlichkeiten): das Geld bleibt im Umlauf
   for (const p of ms) {
     if (p.child || (p.coins ?? 0) <= 10) continue;
-    const sp = (p.coins - 10) * 0.05;
+    const sp = (p.coins - 10) * E.spendShare;
     p.coins -= sp; e.pool += sp;
   }
   // Schichten
@@ -973,6 +990,12 @@ function economyDaily(s) {
     if ((p.coins ?? 0) >= Math.max(50, median * 4)) cls = 'elite';
     p.cls = cls;
   }
+}
+/** Wer neu mitarbeitet (Zugezogene, Herangewachsene), bringt etwas Geld mit: Die Geldmenge wächst mit der Bevölkerung */
+export function newcomerCoins(s, p) {
+  const e = s.game.econ;
+  if (!e || p.child) return;
+  p.coins = (p.coins ?? 0) + D.economy.startCoinsPerPerson;
 }
 function initEconomy(s) {
   const g = s.game, E = D.economy;
