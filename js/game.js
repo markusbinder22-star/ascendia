@@ -1820,6 +1820,8 @@ export function info(s) {
     research: g.research?.cur ?? null,
     fest: (g.fest?.until ?? 0) > absHours(s.time),
     festReady: absHours(s.time) - (g.fest?.last ?? -9999) >= (D.village?.festCooldownDays ?? 12) * 24,
+    festWait: Math.max(0, (D.village?.festCooldownDays ?? 12) * 24 - (absHours(s.time) - (g.fest?.last ?? -9999))),
+    festLeft: Math.max(0, (g.fest?.until ?? 0) - absHours(s.time)),
     econ: g.econ ? { tax: g.econ.tax, treasury: Math.round(g.econ.treasury), index: g.econ.index, gini: g.econ.gini } : null,
     next: goal?.reqs ?? null,
     nextKey: goal?.key ?? null,

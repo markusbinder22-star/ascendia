@@ -480,6 +480,9 @@ function showTile(t) {
     let fest = '';
     if (bld.type === 'versammlungsplatz' && bld.done) {
       fest = `<button data-fest="1"${app.info.festReady && !app.info.fest ? '' : ' disabled'}>${app.info.fest ? '🎉 Fest läuft' : '🎉 Fest feiern'} <span class="hint">(${(app.data.village?.festCostFoodPerPerson ?? 2) * app.info.members} Nahrung${app.info.stock.bier ? ', Bier' : ''})</span></button>`;
+      const days = (h) => { const d = Math.ceil(h / 24); return d === 1 ? '1 Tag' : `${d} Tagen`; };
+      if (app.info.fest) fest += `<p class="warnline" style="margin:4px 0">🎉 Das Fest läuft noch ${Math.ceil(app.info.festLeft / 24) === 1 ? '1 Tag' : Math.ceil(app.info.festLeft / 24) + ' Tage'}.</p>`;
+      else if (!app.info.festReady) fest += `<p class="warnline" style="margin:4px 0">⏳ Nach einem Fest braucht es ${app.data.village?.festCooldownDays ?? 12} Tage Pause. Nächstes Fest in ${days(app.info.festWait)}.</p>`;
     }
     if (bld.type === 'hafen' && bld.done) {
       fest = app.info.exp ? `<span class="hint">⛵ Schiff unterwegs Richtung ${esc(app.info.exp.dir)}, zurück in ca. ${Math.ceil(app.info.exp.h / 24)} Tagen</span>`
